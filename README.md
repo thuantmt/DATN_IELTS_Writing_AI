@@ -1,0 +1,1 @@
+Mở thư mục WritePath trong VS Code. Dùng Node 24. Terminal: cd frontend, npm ci, npm run dev. Kiểm tra bằng npm test và npm run build. Tài liệu kiến trúc trong docs; mô tả đường dẫn bản đầu trong tài liệu cũ được thay bởi cấu trúc frontend/src/app, features và shared.
