@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Search,
   ArrowUpRight,
@@ -8,17 +8,25 @@ import {
   Clock3,
   BookOpen,
 } from "lucide-react";
-import { useStore } from "../../shared/api/demoStore";
-import { Badge, Heading, Empty } from "../../shared/components/ui";
-import { activeCourse } from "../../shared/domain/rules";
+import { api } from "../../shared/api/client";
+import { useSession } from "../../shared/api/session";
+import { skillsForTask } from "../../shared/domain/writingSkills";
+import { allPages, errorMessage, LoadState, useResource, type Question, type QuestionDetail } from "./api";
+import { Badge, Heading, Empty, Modal } from "../../shared/components/ui";
+const loadDetail = (id:string) => api<QuestionDetail>("/questions/"+encodeURIComponent(id));
 export default function Practice() {
-  const { state } = useStore();
+  const { user } = useSession();
+  const [params, setParams] = useSearchParams();
+  const selected = params.get("question");
+  const [skill,setSkill] = useState("");
+  const loadQuestions = useCallback(() => allPages<Question>(skill ? "/questions?skill="+encodeURIComponent(skill) : "/questions"),[skill]);
+  const {value:questions, ...loading} = useResource((user?.id || "guest")+":"+skill, loadQuestions);
   const [task, setTask] = useState("Tất cả");
   const [search, setSearch] = useState("");
   const [topic, setTopic] = useState("Tất cả chủ đề");
-  const list = state.questions.filter(
+  if (!questions) return <LoadState {...loading}/>;
+  const list = questions.filter(
     (q) =>
-      q.status === "published" &&
       (task === "Tất cả" || q.task === task) &&
       (topic === "Tất cả chủ đề" || q.topic === topic) &&
       `${q.title} ${q.type}`.toLowerCase().includes(search.toLowerCase()),
@@ -34,7 +42,7 @@ export default function Practice() {
         <BookOpen />
         <div>
           <strong>IELTS Academic Writing</strong>
-          <p>Đề tự biên soạn cho bản demo · Task 1 và Task 2</p>
+          <p>Đề luyện viết tự biên soạn · Task 1 và Task 2</p>
         </div>
         <Badge>Kho đề luyện tập</Badge>
       </div>
@@ -44,7 +52,10 @@ export default function Practice() {
             <button
               className={task === t ? "selected" : ""}
               key={t}
-              onClick={() => setTask(t)}
+              onClick={() => {
+                setTask(t);
+                if (!skillsForTask(t).some(([code]) => code === skill)) setSkill("");
+              }}
             >
               {t}
             </button>
@@ -60,6 +71,12 @@ export default function Practice() {
           />
         </div>
         <label className="select-wrap">
+          <select aria-label="Lọc kỹ năng" value={skill} onChange={e=>setSkill(e.target.value)}>
+            <option value="">Tất cả kỹ năng</option>
+            {skillsForTask(task).map(([code,name])=><option value={code} key={code}>{code} · {name}</option>)}
+          </select>
+        </label>
+        <label className="select-wrap">
           <SlidersHorizontal size={16} />
           <select
             aria-label="Lọc chủ đề"
@@ -68,7 +85,7 @@ export default function Practice() {
           >
             {[
               "Tất cả chủ đề",
-              ...new Set(state.questions.map((q) => q.topic)),
+              ...new Set([...(topic === "Tất cả chủ đề" ? [] : [topic]), ...questions.map((q) => q.topic)]),
             ].map((x) => (
               <option key={x}>{x}</option>
             ))}
@@ -78,7 +95,7 @@ export default function Practice() {
       <p className="small muted">{list.length} đề phù hợp</p>
       <div className="question-grid">
         {list.map((q, i) => {
-          const locked = q.premium && !activeCourse(state);
+          const locked = !q.accessible;
           return (
             <article className="card question-card" key={q.id}>
               <div className={"question-cover cover-" + (i % 4)}>
@@ -105,14 +122,14 @@ export default function Practice() {
                   <span className="small muted">{q.type}</span>
                 </div>
                 <h3>{q.title}</h3>
-                <p>{q.prompt}</p>
+                <p>{q.topic}</p>
                 <div className="question-footer">
                   <span>
                     <Clock3 size={14} />
                     {q.task === "Task 1" ? "20" : "40"} phút
                   </span>
                   <Link
-                    to={locked ? "/courses" : `/write/${q.id}`}
+                    to={locked ? (user ? "/courses" : "/login") : `/practice?question=${q.questionId}`}
                     className="text-link"
                   >
                     {locked ? (
@@ -122,7 +139,7 @@ export default function Practice() {
                       </>
                     ) : (
                       <>
-                        Luyện ngay <ArrowUpRight size={17} />
+                        Xem đề <ArrowUpRight size={17} />
                       </>
                     )}
                   </Link>
@@ -132,6 +149,7 @@ export default function Practice() {
           );
         })}
       </div>
+      {selected && <QuestionPreview id={selected} onClose={()=>setParams({})}/>}
       {!list.length && (
         <Empty
           title="Chưa có đề phù hợp"
@@ -140,4 +158,32 @@ export default function Practice() {
       )}
     </>
   );
+}
+
+
+function QuestionPreview({id,onClose}:{id:string;onClose:()=>void}) {
+  const {value:q,...loading}=useResource(id,loadDetail);
+  const {user}=useSession();
+  const navigate=useNavigate();
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  async function start() {
+    if (!q || busy) return;
+    setBusy(true); setError("");
+    try {
+      const attempt=await api<{id:string}>("/essays",{method:"POST",body:{questionVersionId:q.id,mode:"practice"}});
+      navigate("/write/"+attempt.id);
+    } catch(e){setError(errorMessage(e));setBusy(false);}
+  }
+  return <Modal title={q?.title || "Đề luyện viết"} onClose={onClose}>
+    {!q?<LoadState {...loading}/>:<>
+      <Badge tone="neutral">{q.task} · {q.type}</Badge><p>{q.prompt}</p>
+      {q.skills.length>0 && <p className="small muted">Kỹ năng luyện tập · {q.skills.join(", ")}</p>}
+      {q.imageUrl && <img alt={"Biểu đồ cho "+q.title} src={q.imageUrl} style={{maxWidth:"100%"}}/>}
+      <p className="small muted">{q.source}</p>
+      {user?.role==="learner" && <button className="button" onClick={start} disabled={busy}>{busy?"Đang mở…":"Bắt đầu viết"}</button>}
+      {!user && <Link className="button" to={"/login?next="+encodeURIComponent("/practice?question="+id)}>Đăng nhập để viết</Link>}
+      {error && <p role="alert">{error}</p>}
+    </>}
+  </Modal>;
 }

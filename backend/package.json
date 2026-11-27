@@ -1,0 +1,42 @@
+{
+  "name": "writepath-api",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "node --watch -r ts-node/register src/main.ts",
+    "start": "node dist/main.js",
+    "build": "prisma generate && tsc -p tsconfig.json",
+    "db:generate": "prisma generate",
+    "db:migrate": "node scripts/database.cjs migrate",
+    "db:test:migrate": "node scripts/database.cjs test-migrate",
+    "db:seed": "tsx src/seed.ts",
+    "admin:create": "tsx src/auth/bootstrap.ts",
+    "admin:reset": "tsx src/auth/bootstrap.ts --reset-password",
+    "test": "node scripts/tests.cjs",
+    "test:ui": "node --env-file=.env --test test/browser.e2e.cjs"
+  },
+  "prisma": {
+    "schema": "prisma/mysql"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.0.0",
+    "@nestjs/core": "^11.0.0",
+    "@nestjs/platform-express": "^11.0.0",
+    "@prisma/client": "6.19.3",
+    "dotenv": "^17.2.0",
+    "nodemailer": "^8.0.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^24.0.0",
+    "@types/nodemailer": "^7.0.0",
+    "playwright-core": "^1.56.0",
+    "prisma": "6.19.3",
+    "smtp-server": "^3.21.7",
+    "ts-node": "^10.9.2",
+    "tsx": "^4.20.0",
+    "typescript": "~5.9.0"
+  }
+}

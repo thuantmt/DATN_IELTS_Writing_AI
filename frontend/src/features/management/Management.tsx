@@ -1,843 +1,283 @@
+import { loadRows } from "../courses/service";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Check } from "lucide-react";
+import { api } from "../../shared/api/client";
 import {
-  Plus,
-  ShieldCheck,
-  Users,
-  FileCheck2,
-  Settings2,
-  BookOpen,
-  Check,
-} from "lucide-react";
-import {
-  Heading,
   Badge,
   Empty,
+  Heading,
   Modal,
-  DateLabel,
   SectionTitle,
 } from "../../shared/components/ui";
-import { useStore } from "../../shared/api/demoStore";
-import { cancelReview } from "../../shared/domain/rules";
-import { statusLabel } from "../reviews/Reviews";
+import { GroupView } from "../courses/Group";
+import { Feedback } from "../reviews/Reviews";
 import type {
-  Feedback,
-  Question,
+  GroupInfo,
+  Marker,
+  Order,
+  Product,
   Review,
-  Scores,
-  Task
-} from "../../shared/domain/types";
-export function TeacherQueue() {
-  const { state, update, toast } = useStore();
-  const [selected, setSelected] = useState("");
-  const [scores, setScores] = useState<Scores>([6, 6, 6, 6]);
-  const [note, setNote] = useState("");
-  const [evidence, setEvidence] = useState("");
-  const [suggestion, setSuggestion] = useState("");
-  const r = state.reviews.find((r) => r.id === selected);
-  const v = state.versions.find((v) => v.id === r?.versionId);
-  const q = state.questions.find((q) => q.id === v?.questionId);
-  const queue = state.reviews.filter(
-    (r) => r.teacher === "teacher-a" && r.status !== "cancelled",
+} from "../courses/service";
+import {
+  creditName,
+  dateTime,
+  orderStatus,
+  post,
+  Result,
+  reviewStatus,
+  State,
+  useAction,
+  useResource,
+} from "../courses/service";
+import { AiSettings, TaxonomySettings } from "./AiSettings";
+
+type Metrics = {
+  users: number;
+  questions: number;
+  orders: number;
+  pendingOrders: number;
+  requests: number;
+  pendingReviews: number;
+  openTickets: number;
+  aiJobs: number;
+  aiFailures: number;
+  aiRetries: number;
+  aiMeanMs: number | null;
+  aiUsage: {
+    invocations: number;
+    tokens: { inputTokens: number | null; outputTokens: number | null; totalTokens: number | null };
+    reporting: { inputTokens: number; outputTokens: number; totalTokens: number };
+    costs: {currency: string; amount: string; invocations: number}[] | null;
+  };
+};
+export function AdminOverview() {
+  const r = useResource(() =>
+    Promise.all([api<Metrics>("/admin/metrics"), loadRows<Order>("/orders")]),
   );
-  function open(id: string) {
-    const item = state.reviews.find((r) => r.id === id)!;
-    setSelected(id);
-    setNote(item.feedback?.note || "");
-    setEvidence(item.feedback?.evidence || "");
-    setSuggestion(item.feedback?.suggestion || "");
-    setScores(item.feedback?.scores || [6, 6, 6, 6]);
-  }
-  function publish() {
-    if (!r || !v) return;
-    if (!note.trim() || !evidence.trim() || !suggestion.trim()) {
-      toast("Cần đủ nhận xét, dẫn chứng và gợi ý sửa.");
-      return;
-    }
-    if (!v.text.includes(evidence.trim())) {
-      toast("Dẫn chứng phải trích nguyên văn từ phiên bản đang chấm.");
-      return;
-    }
-    const feedback: Feedback = {
-      scores,
-      note,
-      evidence: evidence.trim(),
-      suggestion,
-    };
-    update((s) => ({
-      ...s,
-      reviews: s.reviews.map((x) =>
-        x.id === r.id && x.status === "marking"
-          ? { ...x, status: "returned", feedback }
-          : x,
-      ),
-    }));
-    setSelected("");
-    toast("Đã công bố nhận xét. Người học có thể xem kết quả.");
-  }
+  const action = useAction(),
+    [order, setOrder] = useState<Order | null>(null);
+  if (!r.data) return <State resource={r} />;
+  const [m, orders] = r.data;
   return (
     <>
       <Heading
-        eyebrow="KHÔNG GIAN GIẢNG VIÊN"
-        title="Đọc kỹ. Góp ý rõ. Giúp người học tiến bộ."
-        description="Nguyễn Hà · Phụ trách Task 1 & Task 2 · Chỉ hiển thị yêu cầu được phân công."
+        eyebrow="TỔNG QUAN QUẢN TRỊ"
+        title="Tổng quan hệ thống"
+        description="Đối soát giao dịch và theo dõi hoạt động học tập."
       />
       <div className="review-summary">
         {[
-          ["waiting", "Chờ chấm"],
-          ["marking", "Đang chấm"],
-          ["returned", "Đã trả bài"],
-        ].map(([id, label]) => (
-          <div className="card" key={id}>
-            <strong>{queue.filter((r) => r.status === id).length}</strong>
+          [m.users, "Tài khoản"],
+          [m.questions, "Đề luyện"],
+          [m.pendingOrders, "Đơn chờ đối soát"],
+          [m.pendingReviews, "Yêu cầu đang chấm"],
+          [m.openTickets, "Phiếu lỗi đang mở"],
+        ].map(([value, label]) => (
+          <div className="card" key={label}>
+            <strong>{value}</strong>
             <span>{label}</span>
           </div>
         ))}
       </div>
-      <SectionTitle
-        title="Hàng chờ chấm bài"
-        action={<Badge tone="neutral">Lượt lẻ + Lượt khóa</Badge>}
-      />
-      {!queue.length ? (
+      <div className="card">
+        <h2>Hoạt động AI</h2>
+        <p>
+          {m.aiJobs} yêu cầu · {m.aiFailures} yêu cầu lỗi · {m.aiRetries} lần
+          thử lại.
+        </p>
+        <p>
+          {m.aiMeanMs === null
+            ? "Chưa có thời gian xử lý đo được."
+            : "Thời gian trung bình từ lúc tạo đến hoàn thành: " +
+              Math.round(m.aiMeanMs / 1000) +
+              " giây."}
+        </p>
+        <h3>Số liệu nhà cung cấp trả về</h3>
+        {(["inputTokens","outputTokens","totalTokens"] as const).map((field,i)=><p key={field}>
+          {["Token đầu vào","Token đầu ra","Tổng token"][i]} · {m.aiUsage.tokens[field]?.toLocaleString("vi-VN") ?? "Chưa có số liệu"}
+          {" · "}{m.aiUsage.reporting[field]}/{m.aiUsage.invocations} lần gọi có số liệu
+        </p>)}
+        {m.aiUsage.costs ? m.aiUsage.costs.map(c=><p key={c.currency}>
+          Chi phí đã báo · {c.amount} {c.currency} · {c.invocations}/{m.aiUsage.invocations} lần gọi
+        </p>) : <p>Chưa có chi phí kèm đơn vị tiền từ nhà cung cấp.</p>}
+      </div>
+      <SectionTitle title="Đối soát đơn" />
+      <Result action={action} />
+      {!orders.length ? (
         <Empty
-          title="Chưa có bài được phân công"
-          description="Để thử quy trình, chuyển sang Người học, nộp bài và gửi một phiên bản bằng lượt chấm."
+          title="Chưa có đơn"
+          description="Đơn người học tạo sẽ xuất hiện ở đây."
         />
       ) : (
         <div className="card table-scroll">
           <table>
             <thead>
               <tr>
-                <th>Người học / Bài viết</th>
-                <th>Nguồn</th>
-                <th>Hạn dự kiến</th>
-                <th>Trạng thái</th>
+                <th>Người đặt</th>
+                <th>Sản phẩm</th>
+                <th>Mã đơn</th>
+                <th>Đối soát</th>
                 <th />
               </tr>
             </thead>
             <tbody>
-              {queue.map((r) => {
-                const v = state.versions.find((v) => v.id === r.versionId)!;
-                return (
-                  <tr key={r.id}>
-                    <td>
-                      <strong>Minh Anh · V{v.number}</strong>
+              {orders.map((o) => (
+                <tr key={o.id}>
+                  <td>{o.learner.displayName}</td>
+                  <td>
+                    {o.title}
+                    <small>
+                      {o.credits} lượt
+                      {o.durationDays ? " · " + o.durationDays + " ngày" : ""}
+                    </small>
+                  </td>
+                  <td>
+                    {o.id}
+                    <small>{dateTime(o.createdAt)}</small>
+                  </td>
+                  <td>
+                    <Badge>{orderStatus[o.status]}</Badge>
+                    {o.handledBy && (
                       <small>
-                        {
-                          state.questions.find((q) => q.id === v.questionId)
-                            ?.title
-                        }
+                        {o.handledBy.displayName} ·{" "}
+                        {o.handledAt && dateTime(o.handledAt)} · {o.reason}{" "}
+                        {o.reference}
                       </small>
-                    </td>
-                    <td>{r.source === "single" ? "Lượt lẻ" : "Lượt khóa"}</td>
-                    <td>
-                      <DateLabel date={r.dueAt} />
-                    </td>
-                    <td>
-                      <Badge tone={r.status === "waiting" ? "gold" : "green"}>
-                        {statusLabel[r.status]}
-                      </Badge>
-                    </td>
-                    <td>
-                      <button className="text-link" onClick={() => open(r.id)}>
-                        {r.status === "returned"
-                          ? "Xem kết quả"
-                          : "Mở bài chấm"}
+                    )}
+                  </td>
+                  <td>
+                    {o.status === "pending" && (
+                      <button
+                        className="button secondary"
+                        onClick={() => setOrder(o)}
+                      >
+                        Đối soát
                       </button>
-                    </td>
-                  </tr>
-                );
-              })}
+                    )}
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
       )}
-      {r && v && (
+      {order && (
         <Modal
-          title={`${q?.task} · V${v.number} · Minh Anh`}
-          onClose={() => setSelected("")}
+          title="Đối soát giao dịch ngoài website"
+          onClose={() => setOrder(null)}
         >
-          <p className="muted">{q?.prompt}</p>
-          <div className="review-essay">{v.text}</div>
-          {r.status === "waiting" ? (
-            <div className="modal-actions">
-              <button
-                className="button"
-                onClick={() =>
-                  update((s) => ({
-                    ...s,
-                    reviews: s.reviews.map((x) =>
-                      x.id === r.id ? { ...x, status: "marking" } : x,
-                    ),
-                  }))
-                }
-              >
-                Nhận bài và bắt đầu chấm
-              </button>
-            </div>
-          ) : (
-            <>
-              <div className="grading-grid">
-                {scores.map((n, i) => (
-                  <label className="field" key={i}>
-                    {
-                      [
-                        q?.task === "Task 1"
-                          ? "Task Achievement"
-                          : "Task Response",
-                        "Coherence & Cohesion",
-                        "Lexical Resource",
-                        "Grammar",
-                      ][i]
-                    }
-                    <select
-                      disabled={r.status === "returned"}
-                      value={n}
-                      onChange={(e) =>
-                        setScores(
-                          scores.map((x, j) =>
-                            j === i ? Number(e.target.value) : x,
-                          ) as Scores,
-                        )
-                      }
-                    >
-                      {Array.from({ length: 19 }, (_, i) => i / 2).map((n) => (
-                        <option key={n}>{n}</option>
-                      ))}
-                    </select>
-                  </label>
-                ))}
-              </div>
-              <label className="field">
-                Nhận xét có căn cứ
-                <textarea
-                  value={note}
-                  disabled={r.status === "returned"}
-                  onChange={(e) => setNote(e.target.value)}
-                />
-              </label>
-              <label className="field">
-                Dẫn chứng nguyên văn
-                <textarea
-                  value={evidence}
-                  disabled={r.status === "returned"}
-                  onChange={(e) => setEvidence(e.target.value)}
-                />
-              </label>
-              <label className="field">
-                Gợi ý cải thiện
-                <textarea
-                  value={suggestion}
-                  disabled={r.status === "returned"}
-                  onChange={(e) => setSuggestion(e.target.value)}
-                />
-              </label>
-              {r.status !== "returned" && (
-                <button className="button full" onClick={publish}>
-                  Công bố và trả bài
-                </button>
-              )}
-              <p className="small muted">
-                Điểm giảng viên không ghi đè điểm AI. Đây là chấm bài dịch vụ,
-                không phải bộ đánh giá độ tin cậy AI.
-              </p>
-            </>
-          )}
-        </Modal>
-      )}
-    </>
-  );
-}
-export function TeacherGroup() {
-  const { state, update, toast } = useStore();
-  const [edit, setEdit] = useState("");
-  const [due, setDue] = useState("");
-  return (
-    <>
-      <Heading
-        eyebrow="NHÓM KHÓA PHỤ TRÁCH"
-        title="Writing Foundation · WF-01"
-        description="Theo dõi bài tuần. Việc nộp bài và việc yêu cầu chấm được quản lý riêng."
-      />
-      <div className="review-summary">
-        <div className="card">
-          <strong>{state.enrollment ? 1 : 0}</strong>
-          <span>Học viên ghi danh</span>
-        </div>
-        <div className="card">
-          <strong>{state.assignments.length}</strong>
-          <span>Bài theo lộ trình</span>
-        </div>
-        <div className="card">
-          <strong>{state.assignments.filter((a) => a.versionId).length}</strong>
-          <span>Bài đã nộp</span>
-        </div>
-      </div>
-      <div className="card table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>Bài tuần</th>
-              <th>Hạn nộp</th>
-              <th>Minh Anh</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {state.assignments.map((a) => (
-              <tr key={a.id}>
-                <td>
-                  <strong>{a.title}</strong>
-                  <small>
-                    {state.questions.find((q) => q.id === a.questionId)?.title}
-                  </small>
-                </td>
-                <td>
-                  <DateLabel date={a.dueAt} />
-                </td>
-                <td>
-                  <Badge tone={a.versionId ? "green" : "neutral"}>
-                    {a.versionId
-                      ? "Đã nộp"
-                      : state.enrollment
-                        ? "Chưa nộp"
-                        : "Chưa ghi danh"}
-                  </Badge>
-                </td>
-                <td>
-                  <button
-                    className="text-link"
-                    onClick={() => {
-                      setEdit(a.id);
-                      setDue(a.dueAt.slice(0, 10));
-                    }}
-                  >
-                    Đổi hạn nộp
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="notice">
-        <Users size={18} />
-        Chỉ thống kê bài nhóm. Bài tự luyện riêng của học viên không xuất hiện
-        tại đây.
-      </div>
-      {edit && (
-        <Modal title="Điều chỉnh hạn nộp bài tuần" onClose={() => setEdit("")}>
-          <label className="field">
-            Ngày hết hạn
-            <input
-              type="date"
-              value={due}
-              onChange={(e) => setDue(e.target.value)}
-            />
-          </label>
-          <button
-            className="button"
-            disabled={!due}
-            onClick={() => {
-              update((s) => ({
-                ...s,
-                assignments: s.assignments.map((a) =>
-                  a.id === edit
-                    ? { ...a, dueAt: new Date(due + "T23:59:59").toISOString() }
-                    : a,
-                ),
-              }));
-              setEdit("");
-              toast("Đã cập nhật hạn nộp bài tuần.");
-            }}
-          >
-            Lưu thay đổi
-          </button>
-        </Modal>
-      )}
-    </>
-  );
-}
-export function Content({ admin = false }: { admin?: boolean }) {
-  const { state, update, toast } = useStore();
-  const [create, setCreate] = useState(false);
-  const [title, setTitle] = useState("");
-  const [prompt, setPrompt] = useState("");
-  const [task, setTask] = useState<Task>("Task 2");
-  const [source, setSource] = useState("");
-  const [view, setView] = useState<Question | null>(null);
-  function change(q: Question, status: Question["status"]) {
-    if (status === "approved" && q.author === "teacher-a") {
-      toast("Tác giả không thể phản biện đề của chính mình.");
-      return;
-    }
-    if (
-      status === "published" &&
-      (!q.reviewedBy || q.reviewedBy === q.author || !q.source.trim())
-    ) {
-      toast("Đề cần phản biện độc lập và nguồn trước khi xuất bản.");
-      return;
-    }
-    update((s) => ({
-      ...s,
-      questions: s.questions.map((x) =>
-        x.id === q.id
-          ? {
-              ...x,
-              status,
-              ...(status === "approved" ? { reviewedBy: "teacher-a" } : {}),
-            }
-          : x,
-      ),
-    }));
-    toast("Đã cập nhật trạng thái đề trong demo.");
-  }
-  return (
-    <>
-      <Heading
-        eyebrow={admin ? "ĐIỀU PHỐI NỘI DUNG" : "BIÊN SOẠN & PHẢN BIỆN"}
-        title="Kho đề có chất lượng bắt đầu từ đây."
-        description={
-          admin
-            ? "Xuất bản phiên bản đã được phản biện độc lập và có nguồn."
-            : "Tài khoản Nguyễn Hà · Soạn đề và phản biện đề của giảng viên khác."
-        }
-        action={
-          !admin && (
-            <button className="button" onClick={() => setCreate(true)}>
-              <Plus size={17} />
-              Soạn đề
-            </button>
-          )
-        }
-      />
-      <div className="card table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>Đề luyện</th>
-              <th>Tác giả</th>
-              <th>Trạng thái</th>
-              <th>Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            {state.questions.map((q) => (
-              <tr key={q.id}>
-                <td>
-                  <button className="text-link" onClick={() => setView(q)}>
-                    {q.title}
-                  </button>
-                  <small>
-                    {q.task} · {q.type}
-                  </small>
-                </td>
-                <td>{q.author === "teacher-a" ? "Nguyễn Hà" : "Trần Minh"}</td>
-                <td>
-                  <Badge
-                    tone={
-                      q.status === "published"
-                        ? "green"
-                        : q.status === "approved"
-                          ? "blue"
-                          : "gold"
-                    }
-                  >
-                    {
-                      {
-                        published: "Đã xuất bản",
-                        approved: "Chờ xuất bản",
-                        review: "Chờ phản biện",
-                        draft: "Bản nháp",
-                      }[q.status]
-                    }
-                  </Badge>
-                </td>
-                <td>
-                  {admin ? (
-                    q.status === "approved" ? (
-                      <button
-                        className="text-link"
-                        onClick={() => change(q, "published")}
-                      >
-                        Xuất bản
-                      </button>
-                    ) : q.status === "published" ? (
-                      <button
-                        className="text-link danger"
-                        onClick={() => change(q, "approved")}
-                      >
-                        Ẩn đề
-                      </button>
-                    ) : (
-                      <span className="small muted">Chờ học thuật</span>
-                    )
-                  ) : q.status === "draft" && q.author === "teacher-a" ? (
-                    <button
-                      className="text-link"
-                      onClick={() => change(q, "review")}
-                    >
-                      Gửi phản biện
-                    </button>
-                  ) : q.status === "review" && q.author !== "teacher-a" ? (
-                    <button
-                      className="text-link"
-                      onClick={() => change(q, "approved")}
-                    >
-                      Duyệt học thuật
-                    </button>
-                  ) : (
-                    <span className="small muted">
-                      {q.status === "review"
-                        ? "Giảng viên khác phản biện"
-                        : "Xem nội dung"}
-                    </span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {create && (
-        <Modal title="Soạn đề luyện mới" onClose={() => setCreate(false)}>
-          <label className="field">
-            Tiêu đề
-            <input value={title} onChange={(e) => setTitle(e.target.value)} />
-          </label>
-          <label className="field">
-            Task
-            <select
-              value={task}
-              onChange={(e) => setTask(e.target.value as Task)}
-            >
-              <option>Task 2</option>
-              <option>Task 1</option>
-            </select>
-          </label>
-          {task === "Task 1" && (
-            <div className="notice warning">
-              Nhập hình và bảng dữ liệu Task 1 sẽ được bổ sung ở backend. Hiện
-              chỉ tạo được nháp Task 2; Task 1 dùng đề biểu đồ mẫu.
-            </div>
-          )}
-          <label className="field">
-            Đề bài
-            <textarea
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-            />
-          </label>
-          <label className="field">
-            Nguồn và quyền sử dụng
-            <input
-              placeholder="Ví dụ: Tự biên soạn"
-              value={source}
-              onChange={(e) => setSource(e.target.value)}
-            />
-          </label>
-          <button
-            className="button full"
-            disabled={
-              !title.trim() ||
-              !prompt.trim() ||
-              !source.trim() ||
-              task === "Task 1"
-            }
-            onClick={() => {
-              update((s) => ({
-                ...s,
-                questions: [
-                  ...s.questions,
-                  {
-                    id: "q-" + crypto.randomUUID(),
-                    title,
-                    prompt,
-                    task,
-                    type: "Opinion",
-                    topic: "Xã hội",
-                    source,
-                    status: "draft",
-                    author: "teacher-a",
-                    premium: false,
-                  },
-                ],
-              }));
-              setCreate(false);
-              setTitle("");
-              setPrompt("");
-              setSource("");
-              toast(
-                "Đã lưu nháp. Tác giả cần gửi phản biện trước khi xuất bản.",
+          <p>
+            {order.learner.displayName} · {order.title} · {order.id}
+          </p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              action.run(
+                () =>
+                  post("/admin/orders/" + order.id + "/decision", {
+                    status: f.get("status"),
+                    reference: f.get("reference"),
+                    reason: f.get("reason"),
+                  }),
+                () => {
+                  setOrder(null);
+                  r.reload();
+                },
+                "Đã lưu kết quả đối soát.",
               );
             }}
           >
-            Lưu bản nháp
-          </button>
+            <label className="field">
+              Kết quả
+              <select name="status">
+                <option value="confirmed">
+                  Đã xác minh giao dịch, cấp quyền
+                </option>
+                <option value="rejected">Từ chối đơn</option>
+              </select>
+            </label>
+            <label className="field">
+              Mã tham chiếu giao dịch (nếu có)
+              <input name="reference" />
+            </label>
+            <label className="field">
+              Lý do xác nhận hoặc từ chối
+              <textarea name="reason" required />
+            </label>
+            <Result action={action} />
+            <button disabled={action.busy} className="button">
+              Lưu quyết định
+            </button>
+          </form>
         </Modal>
       )}
-      {view && (
-        <Modal title={view.title} onClose={() => setView(null)}>
-          <Badge tone="neutral">{view.task}</Badge>
-          <p>{view.prompt}</p>
-          <p className="small muted">Nguồn: {view.source}</p>
-          <p className="small muted">
-            Người phản biện:{" "}
-            {state.users.find((u) => u.id === view.reviewedBy)?.name ||
-              "Chưa có"}
-          </p>
-        </Modal>
-      )}
     </>
   );
 }
-export function AdminOverview() {
-  const { state } = useStore();
-  return (
+
+export function TeacherGroup() {
+  const r = useResource(() => api<GroupInfo[]>("/teacher/groups"));
+  return !r.data ? (
+    <State resource={r} />
+  ) : r.data.length ? (
     <>
-      <Heading
-        eyebrow="QUẢN TRỊ HỆ THỐNG"
-        title="Vận hành gọn gàng. Quyền lợi rõ ràng."
-        description="Tổng quan dữ liệu demo trên trình duyệt này."
-      />
-      <div className="stats-grid">
-        {[
-          [Users, state.users.length, "Tài khoản"],
-          [
-            BookOpen,
-            state.questions.filter((q) => q.status === "published").length,
-            "Đề đã xuất bản",
-          ],
-          [FileCheck2, state.reviews.length, "Yêu cầu chấm"],
-          [
-            ShieldCheck,
-            state.orders.filter((o) => o.status === "success").length,
-            "Đơn thành công",
-          ],
-        ].map(([Icon, n, label], i) => {
-          const I = Icon as typeof Users;
-          return (
-            <div className="card stat" key={i}>
-              <div className="stat-top">
-                <span>{String(label)}</span>
-                <I size={20} />
-              </div>
-              <strong>{Number(n)}</strong>
-              <p>Trong dữ liệu demo hiện tại</p>
-            </div>
-          );
-        })}
-      </div>
-      <div className="two-columns">
-        <div className="card">
-          <SectionTitle title="Cần chú ý" />
-          <Link className="action-row" to="/admin/content">
-            <span>Đề chờ xuất bản</span>
-            <Badge>
-              {state.questions.filter((q) => q.status === "approved").length}
-            </Badge>
-          </Link>
-          <Link className="action-row" to="/admin/reviews">
-            <span>Yêu cầu đang xử lý</span>
-            <Badge tone="gold">
-              {
-                state.reviews.filter((r) =>
-                  ["waiting", "marking"].includes(r.status),
-                ).length
-              }
-            </Badge>
-          </Link>
-          <Link className="action-row" to="/admin/support">
-            <span>Phiếu báo lỗi chưa xử lý</span>
-            <Badge tone="neutral">
-              {state.tickets.filter((t) => t.status === "open").length}
-            </Badge>
-          </Link>
-        </div>
-        <div className="card">
-          <SectionTitle title="Trạng thái tích hợp" />
-          <div className="metric-row">
-            <span>AI</span>
-            <Badge tone="gold">Chưa kết nối</Badge>
-          </div>
-          <div className="metric-row">
-            <span>Thanh toán</span>
-            <Badge tone="neutral">Mô phỏng</Badge>
-          </div>
-          <div className="metric-row">
-            <span>Dữ liệu</span>
-            <span>LocalStorage</span>
-          </div>
-          <p className="small muted">
-            Chưa có dữ liệu chi phí API, độ trễ hoặc độ chính xác AI để báo cáo.
-          </p>
-        </div>
-      </div>
+      {r.data.map((g) => (
+        <GroupView key={g.id} groupId={g.id} teacher />
+      ))}
     </>
+  ) : (
+    <Empty
+      title="Chưa có nhóm được phân công"
+      description="Quản trị viên phân công giảng viên phụ trách nhóm ở trang cấu hình khóa."
+    />
   );
 }
-export function AdminUsers() {
-  const { state, update, toast } = useStore();
+export function TeacherQueue() {
+  const list = useResource(() => loadRows<Review>("/review-requests"));
+  const [id, setId] = useState("");
+  if (!list.data) return <State resource={list} />;
   return (
     <>
       <Heading
-        eyebrow="TÀI KHOẢN & QUYỀN"
-        title="Ba vai trò. Phạm vi rõ ràng."
-        description="Mua lượt và mua khóa thay đổi quyền lợi người học, không tạo vai trò mới."
+        eyebrow="GIẢNG DẠY"
+        title="Hàng chờ chấm bài"
+        description="Bài được phân công theo quyền Task của bạn."
       />
-      <div className="card table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>Tài khoản</th>
-              <th>Vai trò</th>
-              <th>Phạm vi demo</th>
-              <th>Trạng thái</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {state.users.map((u) => (
-              <tr key={u.id}>
-                <td>
-                  <strong>{u.name}</strong>
-                  <small>{u.id}</small>
-                </td>
-                <td>
-                  {
-                    {
-                      learner: "Người học",
-                      teacher: "Giảng viên",
-                      admin: "Quản trị viên",
-                    }[u.role]
-                  }
-                </td>
-                <td>
-                  {u.role === "teacher"
-                    ? "Task 1 + Task 2"
-                    : u.role === "learner"
-                      ? "Bài của mình"
-                      : "Vận hành"}
-                </td>
-                <td>
-                  <Badge tone={u.active ? "green" : "red"}>
-                    {u.active ? "Hoạt động" : "Đã khóa"}
-                  </Badge>
-                </td>
-                <td>
-                  <button
-                    className="text-link"
-                    disabled={u.role === "admin"}
-                    onClick={() => {
-                      update((s) => ({
-                        ...s,
-                        users: s.users.map((x) =>
-                          x.id === u.id ? { ...x, active: !x.active } : x,
-                        ),
-                      }));
-                      toast(
-                        "Đã đổi trạng thái demo. Phân quyền thật cần được kiểm tra ở backend.",
-                      );
-                    }}
-                  >
-                    {u.active ? "Khóa" : "Mở khóa"}
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="notice">
-        Không khóa admin hoạt động cuối cùng. Bộ chuyển vai trò trên bản giao
-        diện là công cụ xem thử, không phải hệ thống đăng nhập.
-      </div>
-    </>
-  );
-}
-export function AdminReviews() {
-  const { state, update, toast } = useStore();
-  const [selected, setSelected] = useState<Review | null>(null);
-  const [reason, setReason] = useState("");
-  return (
-    <>
-      <Heading
-        eyebrow="ĐIỀU PHỐI CHẤM BÀI"
-        title="Giữ đúng lời hẹn với người học."
-        description="Đổi người chấm giữ nguyên yêu cầu. Chỉ hủy và hoàn lượt khi hệ thống không thể bố trí người chấm."
-      />
-      {!state.reviews.length ? (
+      {!list.data.length ? (
         <Empty
-          title="Chưa có yêu cầu chấm"
-          description="Yêu cầu do người học gửi sẽ xuất hiện tại đây."
+          title="Chưa có bài được giao"
+          description="Khi học viên gửi chấm và bạn được phân công, bài viết sẽ xuất hiện tại đây."
         />
       ) : (
         <div className="card table-scroll">
           <table>
             <thead>
               <tr>
-                <th>Yêu cầu</th>
+                <th>Bài viết</th>
+                <th>Người học</th>
                 <th>Trạng thái</th>
-                <th>Giảng viên</th>
+                <th>Hạn dự kiến</th>
                 <th />
               </tr>
             </thead>
             <tbody>
-              {state.reviews.map((r) => (
+              {list.data.map((r) => (
                 <tr key={r.id}>
                   <td>
-                    {
-                      state.questions.find(
-                        (q) =>
-                          q.id ===
-                          state.versions.find((v) => v.id === r.versionId)
-                            ?.questionId,
-                      )?.title
-                    }
+                    {r.essayVersion.essay.questionVersion.title}
                     <small>
-                      {r.source === "single" ? "Lượt lẻ" : "Lượt khóa"}
+                      {r.task} · V{r.essayVersion.versionNo}
                     </small>
                   </td>
+                  <td>{r.learner.displayName}</td>
                   <td>
-                    <Badge tone={r.status === "cancelled" ? "red" : "neutral"}>
-                      {statusLabel[r.status]}
-                    </Badge>
+                    <Badge>{reviewStatus[r.status]}</Badge>
                   </td>
+                  <td>{dateTime(r.dueAt)}</td>
                   <td>
-                    <select
-                      aria-label="Giảng viên chấm"
-                      value={r.teacher}
-                      disabled={["returned", "cancelled"].includes(r.status)}
-                      onChange={(e) =>
-                        update((s) => ({
-                          ...s,
-                          reviews: s.reviews.map((x) =>
-                            x.id === r.id
-                              ? { ...x, teacher: e.target.value }
-                              : x,
-                          ),
-                        }))
-                      }
-                    >
-                      {state.users
-                        .filter((u) => u.role === "teacher" && u.active)
-                        .map((u) => (
-                          <option key={u.id} value={u.id}>
-                            {u.name}
-                          </option>
-                        ))}
-                    </select>
-                  </td>
-                  <td>
-                    <button
-                      className="text-link danger"
-                      disabled={["returned", "cancelled"].includes(r.status)}
-                      onClick={() => {
-                        setSelected(r);
-                        setReason("");
-                      }}
-                    >
-                      Hủy & hoàn lượt
+                    <button className="text-link" onClick={() => setId(r.id)}>
+                      Mở bài
                     </button>
                   </td>
                 </tr>
@@ -846,161 +286,400 @@ export function AdminReviews() {
           </table>
         </div>
       )}
-      {selected && (
+      {id && (
+        <MarkReview
+          id={id}
+          close={() => {
+            setId("");
+            list.reload();
+          }}
+        />
+      )}
+    </>
+  );
+}
+function MarkReview({ id, close }: { id: string; close: () => void }) {
+  const r = useResource(() => api<Review>("/review-requests/" + id), [id]),
+    a = useAction();
+  const item = r.data;
+  return (
+    <Modal title="Chấm phiên bản đã gửi" onClose={close}>
+      {item ? (
+        <>
+          <div>
+            <h3>{item.essayVersion.essay.questionVersion.title}</h3>
+            <p>
+              {item.task} · V{item.essayVersion.versionNo} ·{" "}
+              {item.learner.displayName}
+            </p>
+          </div>
+          {item.status === "returned" ? (
+            <Feedback review={item} />
+          ) : (
+            <>
+              <p>{item.essayVersion.essay.questionVersion.prompt}</p>
+              <p className="essay-text">{item.essayVersion.text}</p>
+            </>
+          )}
+          {item.status === "waiting" && (
+            <button
+              className="button"
+              disabled={a.busy}
+              onClick={() =>
+                a.run(() => post("/review-requests/" + id + "/claim"), r.reload)
+              }
+            >
+              Bắt đầu chấm
+            </button>
+          )}
+          {item.status === "marking" && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const f = new FormData(e.currentTarget),
+                  publish =
+                    (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
+                      "value",
+                    ) === "publish";
+                const body = {
+                  scores: [0, 1, 2, 3].map((i) => Number(f.get("score" + i))),
+                  note: f.get("note"),
+                  evidence: f.get("evidence"),
+                  suggestion: f.get("suggestion"),
+                };
+                a.run(
+                  async () => {
+                    await api("/review-requests/" + id + "/evaluation-draft", {
+                      method: "PUT",
+                      body,
+                    });
+                    if (publish)
+                      await post("/review-requests/" + id + "/publish");
+                  },
+                  publish ? close : r.reload,
+                  publish ? "Đã công bố." : "Đã lưu nhận xét.",
+                );
+              }}
+            >
+              <div className="score-grid">
+                {[item.task === "Task 1" ? "TA" : "TR", "CC", "LR", "GRA"].map(
+                  (label, i) => (
+                    <label className="field" key={label}>
+                      {label}
+                      <input
+                        name={"score" + i}
+                        type="number"
+                        step="0.5"
+                        min="0"
+                        max="9"
+                        defaultValue={item.evaluation?.scores[i] ?? ""}
+                        required
+                      />
+                    </label>
+                  ),
+                )}
+              </div>
+              <label className="field">
+                Nhận xét
+                <textarea
+                  required
+                  name="note"
+                  defaultValue={item.evaluation?.note || ""}
+                />
+              </label>
+              <label className="field">
+                Dẫn chứng nguyên văn
+                <textarea
+                  required
+                  name="evidence"
+                  defaultValue={item.evaluation?.evidence || ""}
+                />
+              </label>
+              <label className="field">
+                Gợi ý sửa
+                <textarea
+                  required
+                  name="suggestion"
+                  defaultValue={item.evaluation?.suggestion || ""}
+                />
+              </label>
+              <div className="modal-actions">
+                <button
+                  className="button secondary"
+                  value="draft"
+                  disabled={a.busy}
+                >
+                  Lưu nháp chấm
+                </button>
+                <button className="button" value="publish" disabled={a.busy}>
+                  Công bố nhận xét
+                </button>
+              </div>
+            </form>
+          )}
+          <Result action={a} />
+        </>
+      ) : (
+        <State resource={r} />
+      )}
+    </Modal>
+  );
+}
+
+export function AdminReviews() {
+  const r = useResource(() =>
+    Promise.all([
+      loadRows<Review>("/review-requests"),
+      api<Marker[]>("/admin/markers"),
+    ]),
+  );
+  const a = useAction(),
+    [chosen, setChosen] = useState<{ item: Review; cancel: boolean } | null>(
+      null,
+    );
+  if (!r.data) return <State resource={r} />;
+  const [reviews, markers] = r.data;
+  return (
+    <>
+      <Heading
+        eyebrow="ĐIỀU PHỐI"
+        title="Điều phối chấm bài"
+        description="Phân công theo Task và hoàn lượt khi không thể bố trí người chấm."
+      />
+      <Result action={a} />
+      {!reviews.length ? (
+        <Empty
+          title="Chưa có yêu cầu"
+          description="Các yêu cầu chấm của người học sẽ xuất hiện tại đây."
+        />
+      ) : (
+        <div className="card table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Bài gửi</th>
+                <th>Trạng thái</th>
+                <th>Giảng viên</th>
+                <th>Điều phối</th>
+              </tr>
+            </thead>
+            <tbody>
+              {reviews.map((item) => (
+                <tr key={item.id}>
+                  <td>
+                    {item.essayVersion.essay.questionVersion.title}
+                    <small>
+                      {item.task} · V{item.essayVersion.versionNo} ·{" "}
+                      {creditName(item.creditGrant.kind)}
+                    </small>
+                  </td>
+                  <td>
+                    <Badge>{reviewStatus[item.status]}</Badge>
+                    <small>{item.reason}</small>
+                  </td>
+                  <td>{item.assignedTeacher.displayName}</td>
+                  <td>
+                    {["waiting", "marking"].includes(item.status) && (
+                      <>
+                        <button
+                          className="text-link"
+                          onClick={() => setChosen({ item, cancel: false })}
+                        >
+                          Đổi người chấm
+                        </button>{" "}
+                        <button
+                          className="text-link danger"
+                          onClick={() => setChosen({ item, cancel: true })}
+                        >
+                          Hủy &amp; hoàn lượt
+                        </button>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {chosen && (
         <Modal
-          title="Hủy yêu cầu và hoàn 1 lượt?"
-          onClose={() => setSelected(null)}
+          title={
+            chosen.cancel ? "Hủy yêu cầu và hoàn một lượt" : "Chuyển người chấm"
+          }
+          onClose={() => setChosen(null)}
         >
-          <p>
-            Chỉ dùng khi không bố trí được giảng viên. Hoàn lại đúng nguồn lượt;
-            khóa hết hạn không được mở lại.
-          </p>
-          <label className="field">
-            Lý do hủy
-            <textarea
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-            />
-          </label>
-          <button
-            className="button danger-button"
-            disabled={!reason.trim()}
-            onClick={() => {
-              update((s) => cancelReview(s, selected.id, reason));
-              setSelected(null);
-              toast("Đã hủy và hoàn một lượt về nguồn ban đầu.");
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              a.run(
+                () =>
+                  post(
+                    "/review-requests/" +
+                      chosen.item.id +
+                      "/" +
+                      (chosen.cancel ? "cancel" : "reassign"),
+                    { reason: f.get("reason"), teacherId: f.get("teacher") },
+                  ),
+                () => {
+                  setChosen(null);
+                  r.reload();
+                },
+                "Đã cập nhật yêu cầu.",
+              );
             }}
           >
-            Xác nhận hủy và hoàn lượt
-          </button>
+            {!chosen.cancel && (
+              <label className="field">
+                Giảng viên cùng Task
+                <select name="teacher" defaultValue="" required>
+                  <option value="">Chọn người chấm</option>
+                  {markers
+                    .filter(
+                      (m) =>
+                        m.task === chosen.item.task &&
+                        m.user.id !== chosen.item.assignedTeacherId,
+                    )
+                    .map((m) => (
+                      <option key={m.user.id} value={m.user.id}>
+                        {m.user.displayName}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+            <label className="field">
+              Lý do
+              <textarea name="reason" required />
+            </label>
+            <Result action={a} />
+            <button className="button" disabled={a.busy}>
+              {chosen.cancel
+                ? "Xác nhận hủy và hoàn lượt"
+                : "Xác nhận đổi người chấm"}
+            </button>
+          </form>
         </Modal>
       )}
     </>
   );
 }
+
 export function Settings() {
-  const { state, update, toast, reset } = useStore();
-  const [days, setDays] = useState(state.config.courseDays);
-  const [credits, setCredits] = useState(state.config.courseCredits);
-  const [showReset, setShowReset] = useState(false);
+  const r = useResource(() =>
+    Promise.all([api<Product[]>("/products"), api<Marker[]>("/admin/markers")]),
+  );
+  const a = useAction();
+  if (!r.data) return <State resource={r} />;
+  const [products, markers] = r.data,
+    p = products.find((p) => p.kind === "course");
   return (
     <>
       <Heading
         eyebrow="CẤU HÌNH SẢN PHẨM"
         title="Công bố quyền lợi trước khi ghi danh."
-        description="Cấu hình mới áp dụng cho đơn phát sinh sau khi lưu. Không sửa quyền đã cấp của học viên."
+        description="Quyền lợi mới áp dụng cho những đơn phát sinh sau khi lưu."
       />
-      <div className="two-columns">
-        <div className="card">
-          <SectionTitle title="Writing Foundation · Task 2" />
+      {p && (
+        <form
+          className="card"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const f = new FormData(e.currentTarget);
+            a.run(
+              () =>
+                api("/admin/products/" + p.id, {
+                  method: "PUT",
+                  body: {
+                    durationDays: Number(f.get("days")),
+                    credits: Number(f.get("credits")),
+                    teacherId: f.get("teacher"),
+                  },
+                }),
+              r.reload,
+              "Đã lưu cấu hình.",
+            );
+          }}
+        >
+          <SectionTitle title={p.title + " · Task 2"} />
           <label className="field">
             Thời hạn khóa (ngày)
             <input
+              required
+              name="days"
               type="number"
               min="28"
               max="90"
-              value={days}
-              onChange={(e) => setDays(Number(e.target.value))}
+              defaultValue={p.durationDays || 28}
             />
           </label>
           <label className="field">
             Số lượt chấm trong khóa
             <input
+              required
+              name="credits"
               type="number"
               min="1"
               max="10"
-              value={credits}
-              onChange={(e) => setCredits(Number(e.target.value))}
+              defaultValue={p.credits}
             />
           </label>
-          <p>
-            Nhóm WF-01 · Giảng viên Nguyễn Hà
-            <br />4 bài theo tuần · Không thu tiền thật
-          </p>
-          <button
-            className="button"
-            disabled={
-              !Number.isInteger(days) ||
-              days < 28 ||
-              days > 90 ||
-              !Number.isInteger(credits) ||
-              credits < 1 ||
-              credits > 10
-            }
-            onClick={() => {
-              update((s) => ({
-                ...s,
-                config: {
-                  ...s.config,
-                  courseDays: days,
-                  courseCredits: credits,
-                },
-              }));
-              toast("Đã lưu quyền lợi cho đơn mới.");
-            }}
-          >
+          <label className="field">
+            Giảng viên phụ trách nhóm {p.group?.name}
+            <select name="teacher" defaultValue={p.group?.teacher?.id || ""}>
+              <option value="">Chưa phân công</option>
+              {markers
+                .filter((m) => m.task === "Task 2")
+                .map((m) => (
+                  <option key={m.user.id} value={m.user.id}>
+                    {m.user.displayName}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <button className="button" disabled={a.busy}>
             Lưu cấu hình
           </button>
-        </div>
-        <div className="card">
-          <Settings2 size={26} />
-          <h2>Tích hợp AI</h2>
-          <Badge tone="gold">Mô phỏng · {state.config.aiVersion}</Badge>
-          <p>
-            Chưa sử dụng API thật. Khóa API và phiên bản prompt sẽ được quản lý
-            ở máy chủ khi triển khai backend.
-          </p>
-          <p className="small muted">
-            Không nhập khóa API vào giao diện hoặc mã frontend.
-          </p>
-        </div>
-      </div>
-      <div className="card reset-card">
-        <div>
-          <h3>Khôi phục dữ liệu bản demo</h3>
-          <p>
-            Xóa bài viết và thao tác thử trên trình duyệt này, trở về dữ liệu
-            ban đầu.
-          </p>
-        </div>
-        <button className="button secondary" onClick={() => setShowReset(true)}>
-          Khôi phục demo
-        </button>
-      </div>
-      {showReset && (
-        <Modal
-          title="Khôi phục toàn bộ dữ liệu demo?"
-          onClose={() => setShowReset(false)}
-        >
-          <p>
-            Bài viết, đơn, lượt chấm và nhận xét bạn nhập trong bản demo này sẽ
-            bị xóa.
-          </p>
-          <div className="modal-actions">
-            <button
-              className="button secondary"
-              onClick={() => setShowReset(false)}
-            >
-              Giữ dữ liệu
-            </button>
-            <button
-              className="button danger-button"
-              onClick={() => {
-                reset();
-                setShowReset(false);
-              }}
-            >
-              Xóa dữ liệu thử
-            </button>
-          </div>
-        </Modal>
+        </form>
       )}
+      <Result action={a} />
+      <AiSettings />
+      <TaxonomySettings />
     </>
   );
 }
+type Ticket = {
+  id: string; text: string; status: string; createdAt: string;
+  questionId: string|null; jobId: string|null; attachment: {name:string}|null;
+  resolvedAt:string|null; resolvedBy:{displayName:string}|null;
+};
+type ReportContext = {
+  questions:{id:string;task:string;title:string}[];
+  jobs:{id:string;kind:string;status:string;createdAt:string}[];
+};
+async function attachmentData(file:File|null){
+  if(!file)return;
+  if(!["image/png","image/jpeg"].includes(file.type)||file.size===0||file.size>256*1024)
+    throw new Error("Chọn ảnh PNG hoặc JPEG, tối đa 256 KiB.");
+  const url=await new Promise<string>((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result));
+    reader.onerror=()=>reject(new Error("Không đọc được ảnh đính kèm."));
+    reader.readAsDataURL(file);
+  });
+  return {name:file.name,mime:file.type,data:url.substring(url.indexOf(",")+1)};
+}
 export function Support({ admin = false }: { admin?: boolean }) {
-  const { state, update, toast } = useStore();
-  const [text, setText] = useState("");
+  const r = useResource(() => api<Ticket[]>("/support-tickets")),
+    a = useAction(),
+    [text, setText] = useState(""),
+    [questionId,setQuestionId]=useState(""),
+    [jobId,setJobId]=useState(""),
+    [file,setFile]=useState<File|null>(null),
+    [uploadKey,setUploadKey]=useState(0);
+  const choices=useResource(()=>admin?Promise.resolve<ReportContext>({questions:[],jobs:[]}):api<ReportContext>("/support-context"),[String(admin)]);
+  if (!r.data) return <State resource={r} />;
   return (
     <>
       <Heading
@@ -1010,67 +689,75 @@ export function Support({ admin = false }: { admin?: boolean }) {
             ? "Phiếu báo lỗi hệ thống"
             : "Có điều gì đang cản trở buổi luyện?"
         }
-        description="Báo lỗi kỹ thuật hoặc nội dung đề. Không trừ lượt và không tạo yêu cầu chấm bài."
+        description="Báo lỗi kỹ thuật hoặc nội dung đề. Phiếu hỗ trợ không tiêu hao lượt chấm."
       />
       {!admin && (
         <form
           className="card support-form"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!text.trim()) return;
-            update((s) => ({
-              ...s,
-              tickets: [
-                {
-                  id: "TK-" + crypto.randomUUID().slice(0, 6),
-                  text,
-                  status: "open",
-                },
-                ...s.tickets,
-              ],
-            }));
-            setText("");
-            toast("Đã ghi nhận phiếu báo lỗi demo.");
+            a.run(
+              async () => post("/support-tickets", { text,questionId:questionId||undefined,jobId:jobId||undefined,attachment:await attachmentData(file) }),
+              () => {
+                setText("");
+                setFile(null);setQuestionId("");setJobId("");setUploadKey(n=>n+1);
+                r.reload();
+              },
+              "Đã ghi nhận phiếu báo lỗi.",
+            );
           }}
         >
           <label className="field">
             Mô tả vấn đề
             <textarea
-              placeholder="Trang nào gặp lỗi? Bạn đã làm gì trước đó?"
               value={text}
               onChange={(e) => setText(e.target.value)}
               required
+              maxLength={5000}
             />
           </label>
-          <button className="button">Gửi báo lỗi miễn phí</button>
+          {choices.data?<><label className="field">Đề liên quan (tùy chọn)
+            <select value={questionId} onChange={e=>setQuestionId(e.target.value)}>
+              <option value="">Chọn đề nếu có</option>
+              {choices.data.questions.map(q=><option key={q.id} value={q.id}>{q.task} · {q.title}</option>)}
+            </select>
+          </label><label className="field">Yêu cầu AI gần đây (tùy chọn)
+            <select value={jobId} onChange={e=>setJobId(e.target.value)}>
+              <option value="">Chọn yêu cầu nếu có</option>
+              {choices.data.jobs.map(j=><option key={j.id} value={j.id}>{dateTime(j.createdAt)} · {j.kind==="evaluation"?"Đánh giá bài":"Hội thoại"} · {j.status}</option>)}
+            </select>
+          </label></>:<State resource={choices}/>}
+          <label className="field">Ảnh minh họa (PNG hoặc JPEG, tối đa 256 KiB)
+            <input key={uploadKey} type="file" accept="image/png,image/jpeg" onChange={e=>setFile(e.target.files?.[0]||null)}/>
+          </label>
+          <button className="button" disabled={a.busy || !text.trim()}>
+            Gửi báo lỗi
+          </button>
         </form>
       )}
+      <Result action={a} />
       <SectionTitle title="Danh sách phiếu" />
-      {!state.tickets.length ? (
-        <Empty
-          title="Chưa có phiếu báo lỗi"
-          description="Các phiếu được ghi nhận sẽ hiển thị tại đây."
-        />
-      ) : (
-        state.tickets.map((t) => (
-          <div className="card ticket" key={t.id}>
+      {r.data.length ? (
+        r.data.map((t) => (
+          <div key={t.id} className="card ticket">
             <div>
-              <Badge tone={t.status === "open" ? "gold" : "green"}>
-                {t.status === "open" ? "Chờ xử lý" : "Đã xử lý"}
-              </Badge>
-              <span className="small muted"> {t.id}</span>
+              <Badge>{t.status === "open" ? "Chờ xử lý" : "Đã xử lý"}</Badge>
+              <small> {dateTime(t.createdAt)}</small>
               <p>{t.text}</p>
+              {t.questionId&&<small>Đề liên quan · {t.questionId}</small>}
+              {t.jobId&&<small>Yêu cầu AI · {t.jobId}</small>}
+              {t.attachment&&<a className="text-link" href={"/api/v1/support-tickets/"+encodeURIComponent(t.id)+"/attachment"} download={t.attachment.name}>Tải ảnh · {t.attachment.name}</a>}
+              {t.resolvedAt&&<small>Đã xử lý {dateTime(t.resolvedAt)}{t.resolvedBy&&" · "+t.resolvedBy.displayName}</small>}
             </div>
             {admin && t.status === "open" && (
               <button
                 className="button secondary"
+                disabled={a.busy}
                 onClick={() =>
-                  update((s) => ({
-                    ...s,
-                    tickets: s.tickets.map((x) =>
-                      x.id === t.id ? { ...x, status: "resolved" } : x,
-                    ),
-                  }))
+                  a.run(
+                    () => post("/admin/support-tickets/" + t.id + "/resolve"),
+                    r.reload,
+                  )
                 }
               >
                 <Check size={16} />
@@ -1079,6 +766,11 @@ export function Support({ admin = false }: { admin?: boolean }) {
             )}
           </div>
         ))
+      ) : (
+        <Empty
+          title="Chưa có phiếu báo lỗi"
+          description="Các phiếu được ghi nhận sẽ hiển thị tại đây."
+        />
       )}
     </>
   );

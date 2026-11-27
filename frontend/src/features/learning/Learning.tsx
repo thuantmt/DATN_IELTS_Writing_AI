@@ -1,433 +1,113 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
-import {
-  ArrowRight,
-  Check,
-  LockKeyhole,
-  Target,
-  TrendingUp,
-} from "lucide-react";
-import {
-  Heading,
-  Badge,
-  Modal,
-  Empty,
-  DateLabel,
-  SectionTitle,
-} from "../../shared/components/ui";
-import { useStore } from "../../shared/api/demoStore";
-import { activeCourse } from "../../shared/domain/rules";
-import type { Version } from "../../shared/domain/types";
-export function History() {
-  const { state } = useStore();
-  const [view, setView] = useState<Version | null>(null);
-  const [compare, setCompare] = useState(false);
-  const previous =
-    view &&
-    state.versions.find(
-      (v) => v.essayId === view.essayId && v.number === view.number - 1,
-    );
-  return (
-    <>
-      <Heading
-        eyebrow="NHẬT KÝ VIẾT"
-        title="Mỗi phiên bản là một bước tiến."
-        description="Bản nháp có thể sửa. Bản đã nộp được giữ nguyên để bạn nhìn lại."
-      />
-      <SectionTitle title="Bản nháp đang viết" />
-      <div className="history-drafts">
-        {Object.values(state.drafts)
-          .filter((d) => !d.locked)
-          .map((d) => (
-            <Link
-              className="card draft-card"
-              key={d.questionId}
-              to={`/write/${d.questionId}`}
-            >
-              <Badge tone="neutral">Bản nháp</Badge>
-              <h3>
-                {state.questions.find((q) => q.id === d.questionId)?.title}
-              </h3>
-              <span className="text-link">
-                Tiếp tục viết <ArrowRight size={15} />
-              </span>
-            </Link>
-          ))}
-      </div>
-      <SectionTitle title="Các phiên bản đã nộp" />
-      {!state.versions.length ? (
-        <Empty
-          title="Chưa có bài đã nộp"
-          description="Những phiên bản bạn hoàn thành sẽ xuất hiện tại đây."
-        />
-      ) : (
-        <div className="card table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Bài viết</th>
-                <th>Chế độ</th>
-                <th>Ngày nộp</th>
-                <th>Kết quả AI</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {[...state.versions].reverse().map((v) => (
-                <tr key={v.id}>
-                  <td>
-                    <strong>
-                      {
-                        state.questions.find((q) => q.id === v.questionId)
-                          ?.title
-                      }
-                    </strong>
-                    <small>
-                      V{v.number} · {v.text.trim().split(/\s+/).length} từ
-                    </small>
-                  </td>
-                  <td>
-                    <Badge tone={v.mode === "test" ? "gold" : "neutral"}>
-                      {v.mode === "test" ? "Kiểm tra" : "Có trợ giúp"}
-                    </Badge>
-                  </td>
-                  <td>
-                    <DateLabel date={v.createdAt} />
-                  </td>
-                  <td>{v.ai ? "Đã có mẫu" : "Chưa đánh giá"}</td>
-                  <td>
-                    <button
-                      className="text-link"
-                      onClick={() => {
-                        setView(v);
-                        setCompare(false);
-                      }}
-                    >
-                      Xem bài
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {view && (
-        <Modal title={`Bản viết V${view.number}`} onClose={() => setView(null)}>
-          {previous && (
-            <button
-              className="button secondary"
-              onClick={() => setCompare(!compare)}
-            >
-              {compare ? "Ẩn bản trước" : `So sánh với V${previous.number}`}
-            </button>
-          )}
-          <div className={compare ? "compare-grid" : ""}>
-            {compare && previous && (
-              <div>
-                <h3>V{previous.number}</h3>
-                <p className="essay-text">{previous.text}</p>
-                <p>AI: {previous.ai?.scores.join(" / ") || "Chưa đánh giá"}</p>
-              </div>
-            )}
-            <div>
-              <h3>V{view.number}</h3>
-              <p className="essay-text">{view.text}</p>
-              <p>AI: {view.ai?.scores.join(" / ") || "Chưa đánh giá"}</p>
-            </div>
-          </div>
-          <p className="small muted">
-            Điểm trong bản demo là dữ liệu minh họa; mỗi phiên bản có kết quả
-            riêng.
-          </p>
-          <Link
-            className="button"
-            to={`/write/${view.questionId}`}
-            onClick={() => setView(null)}
-          >
-            Mở không gian viết
-          </Link>
-        </Modal>
-      )}
-    </>
-  );
+import { useMemo, useState } from 'react';
+import { diffWordsWithSpace } from 'diff';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowRight, LockKeyhole, Target } from 'lucide-react';
+import { api } from '../../shared/api/client';
+import { useSession } from '../../shared/api/session';
+import { Heading, Badge, Modal, Empty, DateLabel, SectionTitle } from '../../shared/components/ui';
+import { EvaluationPanel, FeedbackPanel } from '../feedback/FeedbackPanel';
+import { allPages, errorMessage, LoadState, useResource, type Attempt, type Version, type TestSession, type ProgressData } from '../practice/api';
+
+const loadAttempts=()=>allPages<Attempt>('/essays');
+type ReviewVersion=Version & {text:string;issues:{code:string;evidence:string;suggestion:string}[]|null};
+const loadVersions=(id:string)=>api<ReviewVersion[]>('/essays/'+id+'/versions');
+const loadSessions=()=>api<TestSession[]>('/assessment-sessions');
+const loadProgress=()=>api<ProgressData>('/me/progress');
+export function History(){
+  const {user}=useSession();
+  const {value:attempts,...loading}=useResource(user?.id||'',loadAttempts);
+  const [view,setView]=useState<{essay:Attempt;versionId:string}|null>(null);
+  if(!attempts)return <LoadState {...loading}/>;
+  return <>
+    <Heading eyebrow="NHẬT KÝ VIẾT" title="Mỗi phiên bản là một bước tiến." description="Bản nháp có thể sửa. Bản đã nộp được giữ nguyên để bạn nhìn lại."/>
+    <SectionTitle title="Các lần làm bài"/>
+    {!attempts.length && <Empty title="Chưa có bài viết" description="Chọn đề trong kho đề để bắt đầu." action={<Link className="button" to="/practice">Mở kho đề</Link>}/>}
+    <div className="history-drafts">{attempts.map(e=><Link className="card draft-card" key={e.id} to={'/write/'+e.id}>
+      <Badge tone="neutral">{e.questionVersion.task} · {e.mode==='test'?'Kiểm tra':'Tự luyện'}</Badge>
+      <h3>{e.questionVersion.title}</h3><small>Tạo lúc {new Date(e.createdAt).toLocaleString('vi-VN')}</small>
+      <span className="text-link">{e.assessmentSession?.submittedAt?'Xem bài':'Tiếp tục viết'} <ArrowRight size={15}/></span>
+    </Link>)}</div>
+    <SectionTitle title="Các phiên bản đã nộp"/>
+    {!attempts.some(e=>e.versions.length) ? <Empty title="Chưa có bài đã nộp" description="Những phiên bản bạn hoàn thành sẽ xuất hiện tại đây."/> :
+    <div className="card table-scroll"><table><thead><tr><th>Bài viết</th><th>Phiên bản</th><th>Ngày nộp</th><th/></tr></thead><tbody>
+      {attempts.flatMap(e=>e.versions.map(v=><tr key={v.id}><td>{e.questionVersion.title}</td><td>V{v.versionNo}</td><td><DateLabel date={v.createdAt}/></td>
+        <td><button className="text-link" onClick={()=>setView({essay:e,versionId:v.id})}>Xem bài</button></td></tr>))}
+    </tbody></table></div>}
+    {view && <VersionView essay={view.essay} versionId={view.versionId} close={()=>setView(null)}/>}
+  </>;
 }
-export function Assessment() {
-  const { state } = useStore();
-  const done = state.versions.filter((v) => v.mode === "test");
-  return (
-    <>
-      <Heading
-        eyebrow="ĐÁNH GIÁ ĐỘC LẬP"
-        title="Biết mình đang ở đâu, để biết bước tiếp theo."
-        description="Làm bài không có trợ giúp AI. Nhận phản hồi sau khi hoàn thành."
-      />
-      <div className="assessment-hero">
-        <span className="big-round">
-          <Target size={36} />
-        </span>
-        <h2>Hồ sơ đầu vào của bạn</h2>
-        <p>
-          Bắt đầu với hai phần Academic Writing. Bản giao diện hiện cho làm từng
-          Task riêng; phiên thi 60 phút chung sẽ được bổ sung ở backend.
-        </p>
-        <Badge tone="gold">Chưa có band Writing tổng hợp</Badge>
-      </div>
-      <div className="two-columns">
-        {["Task 1", "Task 2"].map((t, i) => {
-          const q = state.questions.find(
-            (q) => q.task === t && !q.premium && q.status === "published",
-          )!;
-          return (
-            <div className="card assessment-card" key={t}>
-              <span className="eyebrow">PHẦN 0{i + 1}</span>
-              <h2>{t}</h2>
-              <p>
-                {i
-                  ? "Trình bày và phát triển quan điểm của bạn."
-                  : "Mô tả, so sánh dữ liệu trong biểu đồ."}
-              </p>
-              <div className="inline">
-                <Badge tone="neutral">{i ? 40 : 20} phút</Badge>
-                <Badge tone="neutral">{i ? 250 : 150} từ tối thiểu</Badge>
-              </div>
-              <Link className="button" to={`/write/${q.id}?mode=test`}>
-                Bắt đầu {t} <ArrowRight size={15} />
-              </Link>
-            </div>
-          );
-        })}
-      </div>
-      <div className="notice">
-        <LockKeyhole size={18} />
-        Trong khi kiểm tra, giao diện khóa hội thoại và góp ý AI. Bản demo chưa
-        có bảo vệ phiên ở máy chủ.
-      </div>
-      <p className="muted">
-        Đã lưu {done.length} bản kiểm tra. Kết quả AI mẫu không được dùng để kết
-        luận trình độ thực tế.
-      </p>
-    </>
-  );
+
+function VersionView({essay,versionId,close}:{essay:Attempt;versionId:string;close:()=>void}){
+  const {value:versions,...loading}=useResource(essay.id,loadVersions);
+  const [compare,setCompare]=useState(false);
+  const selected=versions?.find(v=>v.id===versionId),previous=versions?.find(v=>v.versionNo===(selected?.versionNo||0)-1);
+  const diff=useMemo(()=>compare && selected && previous?diffWordsWithSpace(previous.text,selected.text,{timeout:150}):null,[compare,selected,previous]);
+  const changedIssues=compare && previous?.issues && selected?.issues
+    ?previous.issues.filter(old=>!selected.issues?.some(issue=>issue.code===old.code)):null;
+  return <Modal title={essay.questionVersion.title} onClose={close}>{!selected?<LoadState {...loading}/>:<>
+    {previous && <button className="button secondary" onClick={()=>setCompare(v=>!v)}>{compare?'Ẩn bản trước':'So sánh với V'+previous.versionNo}</button>}
+    <div className={compare?'compare-grid':''}>{compare && previous && <div><h3>V{previous.versionNo}</h3><p className="essay-text">{diff?diff.map((w,i)=>w.added?null:w.removed?<del key={i}>{w.value}</del>:w.value):previous.text}</p></div>}
+      <div><h3>V{selected.versionNo}</h3><p className="essay-text">{diff?diff.map((w,i)=>w.removed?null:w.added?<mark key={i}>{w.value}</mark>:w.value):selected.text}</p></div></div>
+    {changedIssues && changedIssues.length>0 && <div><h3>Mã lỗi AI không còn ghi nhận ở bản sau</h3>{changedIssues.map((issue,i)=><p key={i}>{issue.code} · Dẫn chứng bản trước: “{issue.evidence}”</p>)}</div>}
+    <EvaluationPanel essayVersionId={selected.id}/>
+    <FeedbackPanel essayId={essay.id} essayVersionId={selected.id} revision={selected.draftRevision}
+      locked={essay.mode==='test' && !essay.assessmentSession?.submittedAt}/>
+  </>}</Modal>;
 }
-export function Progress() {
-  const { state, update, toast } = useStore();
-  const [target, setTarget] = useState(state.target);
-  const tests = state.versions.filter((v) => v.mode === "test");
-  return (
-    <>
-      <Heading
-        eyebrow="TIẾN ĐỘ CÁ NHÂN"
-        title="Nhìn lại để đi xa hơn."
-        description="Tách kết quả tự làm khỏi bài có AI hỗ trợ để theo dõi đúng quá trình học."
-      />
-      <div className="two-columns">
-        <div className="card target-card">
-          <Target size={26} />
-          <h2>Đích đến của bạn</h2>
-          <label className="field">
-            Band mục tiêu
-            <select
-              value={target}
-              onChange={(e) => setTarget(Number(e.target.value))}
-            >
-              {[4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9].map((n) => (
-                <option key={n} value={n}>
-                  {n.toFixed(1)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            className="button"
-            onClick={() => {
-              update((s) => ({ ...s, target }));
-              toast("Đã lưu band mục tiêu.");
-            }}
-          >
-            Lưu mục tiêu
-          </button>
-          <p className="small muted">
-            Mục tiêu tự đặt không phải điểm đánh giá đầu vào.
-          </p>
-        </div>
-        <div className="card">
-          <SectionTitle title="Dữ liệu luyện tập" />
-          <div className="metric-row">
-            <span>Đề đã làm</span>
-            <strong>
-              {new Set(state.versions.map((v) => v.questionId)).size}
-            </strong>
-          </div>
-          <div className="metric-row">
-            <span>Bản có trợ giúp</span>
-            <strong>
-              {state.versions.filter((v) => v.mode === "practice").length}
-            </strong>
-          </div>
-          <div className="metric-row">
-            <span>Bản kiểm tra độc lập</span>
-            <strong>{tests.length}</strong>
-          </div>
-          <div className="metric-row">
-            <span>Bài giảng viên đã trả</span>
-            <strong>
-              {state.reviews.filter((r) => r.status === "returned").length}
-            </strong>
-          </div>
-        </div>
-      </div>
-      <SectionTitle title="Tiến bộ theo từng tiêu chí" />
-      <div className="card">
-        <Empty
-          title="Cần kết quả thật để vẽ đường tiến bộ"
-          description="Sau khi nối AI và có bài kiểm tra trên những đề khác nhau, biểu đồ sẽ so sánh TA/TR, CC, LR và GRA theo cùng Task, cùng nguồn chấm."
-          action={
-            <Link className="button secondary" to="/assessment">
-              <TrendingUp size={16} />
-              Làm bài đánh giá
-            </Link>
-          }
-        />
-      </div>
-      <SectionTitle title="Lỗi thường gặp" />
-      <div className="notice">
-        Chưa đủ dữ liệu lỗi có kiểm chứng từ ít nhất hai đề khác nhau. Nhiều bản
-        sửa của cùng một bài không được tính thành nhiều bài độc lập.
-      </div>
-    </>
-  );
+
+export function Assessment(){
+  const {user}=useSession(),navigate=useNavigate();
+  const {value:sessions,...loading}=useResource(user?.id||'',loadSessions);
+  const [purpose,setPurpose]=useState('entry'),[tasks,setTasks]=useState('both'),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  async function start(){
+    setBusy(true);setError('');
+    try{const session=await api<TestSession>('/assessment-sessions',{method:'POST',body:{purpose,tasks:tasks==='both'?['Task 1','Task 2']:[tasks]}});
+      navigate('/write/'+session.essays[0].id);}catch(e){setError(errorMessage(e));setBusy(false);}
+  }
+  return <><Heading eyebrow="ĐÁNH GIÁ ĐỘC LẬP" title="Biết mình đang ở đâu, để biết bước tiếp theo." description="Làm bài không có trợ giúp AI. Nhận phản hồi sau khi hoàn thành."/>
+    <div className="assessment-hero"><span className="big-round"><Target size={36}/></span><h2>Hồ sơ kiểm tra của bạn</h2>
+      <p>Task 1 và Task 2 dùng chung 60 phút. Bạn có thể chuyển giữa hai phần. Khi hết giờ, máy chủ chốt bản đã lưu.</p></div>
+    <div className="card"><label className="field">Loại kiểm tra<select value={purpose} onChange={e=>setPurpose(e.target.value)}><option value="entry">Đầu vào</option><option value="periodic">Định kỳ trên đề mới</option></select></label>
+      <label className="field">Phần thi<select value={tasks} onChange={e=>setTasks(e.target.value)}><option value="both">Hai Task · 60 phút</option><option>Task 1</option><option>Task 2</option></select></label>
+      <button className="button" disabled={busy} onClick={start}>{busy?'Đang mở phiên…':'Bắt đầu lần kiểm tra mới'}</button>{error && <p role="alert">{error}</p>}</div>
+    <div className="notice"><LockKeyhole size={18}/>Hội thoại và góp ý bị khóa trong phiên kiểm tra chưa nộp.</div>
+    <SectionTitle title="Các phiên của bạn"/>{!sessions?<LoadState {...loading}/>:sessions.length?
+      sessions.map(s=><div className="card" key={s.id}><h3>{s.purpose==='entry'?'Đầu vào':s.purpose==='weekly'?'Kiểm tra tuần':'Định kỳ'} · {new Date(s.startedAt).toLocaleString('vi-VN')}</h3>
+        <p>{s.submittedAt?'Đã chốt phiên':'Hạn nộp '+new Date(s.deadline).toLocaleString('vi-VN')}</p><div className="inline">
+        {s.essays.map(e=><Link className="text-link" key={e.id} to={'/write/'+e.id}>{e.questionVersion.task} · {e.questionVersion.title}</Link>)}</div></div>):
+      <Empty title="Chưa có phiên kiểm tra" description="Chọn loại kiểm tra và phần thi ở trên."/>}
+    </>;
 }
-export function Group() {
-  const { state, update, toast } = useStore();
-  const [assignment, setAssignment] = useState("");
-  const [version, setVersion] = useState("");
-  if (!state.enrollment)
-    return (
-      <Empty
-        title="Nhóm học dành cho học viên trong khóa"
-        description="Mua lượt chấm lẻ không mở nhóm học. Khóa Writing Foundation bao gồm lộ trình, đề riêng và nhóm có giảng viên hướng dẫn."
-        action={
-          <Link className="button" to="/courses">
-            Khám phá khóa luyện
-          </Link>
-        }
-      />
-    );
-  const active = activeCourse(state);
-  const a = state.assignments.find((a) => a.id === assignment);
-  const versions = state.versions.filter((v) => v.questionId === a?.questionId);
-  return (
-    <>
-      <Heading
-        eyebrow="KHÓA CỦA TÔI"
-        title="Writing Foundation"
-        description="Nhóm WF-01 · Giảng viên Nguyễn Hà · IELTS Academic Task 2"
-        action={
-          <Badge tone={active ? "green" : "gold"}>
-            {active ? "Đang học" : "Đã hết hạn"}
-          </Badge>
-        }
-      />
-      <div className="course-strip">
-        <span>
-          Hạn khóa: <DateLabel date={state.enrollment.expiresAt} />
-        </span>
-        <span>
-          {state.assignments.filter((a) => a.versionId).length} / 4 bài đã nộp
-        </span>
-        <span>
-          {active ? state.enrollment.credits : 0} lượt chấm còn hiệu lực
-        </span>
-      </div>
-      <div className="notice">
-        <Check size={18} />
-        Nộp bài tuần chỉ ghi nhận hoàn thành. Bạn tự chọn gửi giảng viên chấm ở
-        trang Bài gửi giảng viên.
-      </div>
-      <div className="assignment-list">
-        {state.assignments.map((a, i) => (
-          <div className="card assignment" key={a.id}>
-            <span className="assignment-index">0{i + 1}</span>
-            <div className="grow">
-              <h3>{a.title}</h3>
-              <p>{state.questions.find((q) => q.id === a.questionId)?.title}</p>
-              <span className="small muted">
-                Hạn nộp: <DateLabel date={a.dueAt} />
-              </span>
-            </div>
-            {a.versionId && <Badge>Đã nộp</Badge>}
-            <div className="assignment-actions">
-              <Link
-                className="text-link"
-                to={active ? `/write/${a.questionId}` : "/history"}
-              >
-                {active ? "Làm bài" : "Mở bài đã lưu"}
-              </Link>
-              <button
-                className="button secondary"
-                disabled={!active || Date.parse(a.dueAt) < Date.now()}
-                onClick={() => {
-                  setAssignment(a.id);
-                  setVersion(
-                    state.versions.find((v) => v.questionId === a.questionId)
-                      ?.id || "",
-                  );
-                }}
-              >
-                Nộp bản viết
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-      {assignment && (
-        <Modal title="Nộp bài tuần" onClose={() => setAssignment("")}>
-          {!versions.length ? (
-            <p>Hãy làm bài và chốt một phiên bản trước khi nộp bài tuần.</p>
-          ) : (
-            <>
-              <label className="field">
-                Chọn bản đã nộp
-                <select
-                  value={version}
-                  onChange={(e) => setVersion(e.target.value)}
-                >
-                  {versions.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      V{v.number} ·{" "}
-                      {new Date(v.createdAt).toLocaleDateString("vi-VN")}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <p>Không trừ lượt giảng viên, không tự tạo yêu cầu chấm.</p>
-              <button
-                className="button"
-                disabled={!version}
-                onClick={() => {
-                  update((s) =>
-                    activeCourse(s) && Date.parse(a!.dueAt) > Date.now()
-                      ? {
-                          ...s,
-                          assignments: s.assignments.map((x) =>
-                            x.id === assignment
-                              ? { ...x, versionId: version }
-                              : x,
-                          ),
-                        }
-                      : s,
-                  );
-                  setAssignment("");
-                  toast("Đã ghi nhận bài tuần. Số lượt chấm được giữ nguyên.");
-                }}
-              >
-                Xác nhận nộp bài tuần
-              </button>
-            </>
-          )}
-        </Modal>
-      )}
-    </>
-  );
+
+export function Progress(){
+  const {user}=useSession();
+  const resource=useResource(user?.id||'',loadProgress);
+  return resource.value?<ProgressBody data={resource.value}/>:<LoadState {...resource}/>;
+}
+function ProgressBody({data}:{data:ProgressData}){
+  const [target,setTarget]=useState(data.targetBand),[language,setLanguage]=useState(data.feedbackLanguage);
+  const [status,setStatus]=useState(''),[busy,setBusy]=useState(false);
+  const [task,setTask]=useState('Task 2'),[mode,setMode]=useState('test'),[source,setSource]=useState('AI');
+  const points=data.points.filter(p=>p.task===task&&p.mode===mode&&p.source===source);
+  async function save(){
+    setBusy(true);setStatus('');
+    try{await api('/me/preferences',{method:'PATCH',body:{targetBand:target,feedbackLanguage:language}});setStatus('Đã lưu mục tiêu và ngôn ngữ.');}
+    catch(e){setStatus(errorMessage(e));}finally{setBusy(false);}
+  }
+  return <><Heading eyebrow="TIẾN ĐỘ CÁ NHÂN" title="Nhìn lại để đi xa hơn." description="Theo dõi từng Task, tách bài kiểm tra độc lập khỏi bài tự luyện."/>
+    <div className="two-columns"><div className="card target-card"><Target size={26}/><h2>Đích đến của bạn</h2>
+      <label className="field">Band mục tiêu<select value={target} onChange={e=>setTarget(Number(e.target.value))}>
+      {Array.from({length:19},(_,n)=>n/2).map(n=><option key={n} value={n}>{n.toFixed(1)}</option>)}</select></label>
+      <label className="field">Ngôn ngữ phản hồi<select value={language} onChange={e=>setLanguage(e.target.value)}><option value="vi">Tiếng Việt</option><option value="en">English</option></select></label>
+      <button className="button" disabled={busy} onClick={save}>Lưu mục tiêu</button><p role="status">{status}</p></div>
+      <div className="card"><SectionTitle title="Dữ liệu luyện tập"/>{[['Đề đã làm',data.questionCount],['Lần tự luyện đã nộp',data.practiceCount],['Phiên kiểm tra đã có bài nộp',data.assessmentCount],['Bài giảng viên đã trả',data.returned]].map(([label,n])=><div className="metric-row" key={label}><span>{label}</span><strong>{n}</strong></div>)}</div></div>
+    <SectionTitle title="Tiến bộ theo từng tiêu chí"/><div className="card"><div className="inline">
+      <select aria-label="Task" value={task} onChange={e=>setTask(e.target.value)}><option>Task 1</option><option>Task 2</option></select>
+      <select aria-label="Chế độ" value={mode} onChange={e=>setMode(e.target.value)}><option value="test">Kiểm tra độc lập</option><option value="practice">Tự luyện</option><option value="weekly">Kiểm tra tuần</option></select>
+      <select aria-label="Nguồn điểm" value={source} onChange={e=>setSource(e.target.value)}><option>AI</option><option>Giảng viên</option></select></div>
+      {!points.length?<p>Chưa có kết quả phù hợp.</p>:<table><thead><tr><th>Bài</th>{[task==='Task 1'?'TA':'TR','CC','LR','GRA'].map(c=><th key={c}>{c}</th>)}</tr></thead><tbody>{points.map((p,i)=><tr key={p.id+i}><td>{p.title} · <DateLabel date={p.createdAt}/></td>{p.scores.map((s,j)=><td key={j}>{s.toFixed(1)}</td>)}</tr>)}</tbody></table>}
+      <small>{source==='AI'?'Band AI ước lượng':'Điểm giảng viên đã công bố'}</small></div>
+    <SectionTitle title="Band Writing của phiên đủ hai Task"/>{data.examBands.length?data.examBands.map(b=><p key={b.sessionId}>Phiên {b.sessionId.slice(0,8)} · Band AI ước lượng {b.estimatedBand.toFixed(1)}</p>):<p>Chưa có phiên được đánh giá đủ hai Task.</p>}
+    <SectionTitle title="Lỗi lặp trên các đề khác nhau"/>{!data.repeatedIssues.length?<p>Chưa đủ dẫn chứng trên ít nhất hai đề khác nhau.</p>:data.repeatedIssues.map(issue=><div className="card" key={issue.code}><h3>{issue.code}</h3>{issue.examples.map(e=><p key={e.title}>{e.title} · “{e.evidence}”</p>)}</div>)}
+  </>;
 }

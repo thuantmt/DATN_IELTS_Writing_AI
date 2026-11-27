@@ -1,0 +1,135 @@
+// Conversations point to an immutable version or carry a snapshot of a saved draft revision.
+model AiConversation {
+  id             String @id @default(uuid())
+  essayId        String
+  essay          Essay @relation(fields: [essayId], references: [id])
+  essayVersionId String?
+  essayVersion   EssayVersion? @relation(fields: [essayVersionId], references: [id])
+  revision       Int?
+  contextKey     String
+  text           String
+  createdAt      DateTime @default(now())
+  jobs           AiJob[]
+
+  @@unique([essayId, contextKey])
+  @@map("ai_conversations")
+}
+
+model AiJob {
+  invocations    AiInvocation[]
+  supportTickets SupportTicket[]
+  id             String @id @default(uuid())
+  ownerId        String
+  owner          User @relation(fields: [ownerId], references: [id])
+  essayVersionId String?
+  essayVersion   EssayVersion? @relation(fields: [essayVersionId], references: [id])
+  conversationId String?
+  conversation   AiConversation? @relation(fields: [conversationId], references: [id])
+  operationKey   String
+  requestHash    String
+  kind           String
+  status         String @default("queued")
+  stage          String
+  question       String?
+  selectedText   String?
+  input          Json
+  scoring        Json?
+  explanation    Json?
+  answer         String?
+  partialAnswer  String?
+  errorCode      String?
+  model          String
+  providerBase   String
+  promptVersion  String
+  rubricVersion  String
+  configId       String?
+  config         AiConfig? @relation(fields:[configId],references:[id])
+  attempts       Int @default(0)
+  lease          String?
+  leaseUntil     DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now())
+
+  @@unique([ownerId, operationKey])
+  @@index([ownerId, createdAt])
+  @@index([conversationId, createdAt])
+  @@index([status, leaseUntil])
+  @@map("ai_jobs")
+}
+
+model EditorialAssignment {
+  id           String @id @default(uuid())
+  authorId     String
+  author       User @relation("EditorialAuthor", fields:[authorId], references:[id])
+  assignedById String
+  assignedBy   User @relation("EditorialAssigner", fields:[assignedById], references:[id])
+  task         String
+  brief        String
+  dueAt        DateTime
+  createdAt    DateTime @default(now())
+  // A draft created from the brief completes this assignment.
+  questionVersionId String? @unique
+  questionVersion QuestionVersion? @relation(fields:[questionVersionId],references:[id])
+
+  @@map("editorial_assignments")
+}
+
+model EditorialEvent {
+  id String @id @default(uuid())
+  actorId String
+  actor User @relation(fields:[actorId],references:[id])
+  questionVersionId String
+  questionVersion QuestionVersion @relation(fields:[questionVersionId],references:[id])
+  action String
+  reason String?
+  createdAt DateTime @default(now())
+  @@map("editorial_events")
+}
+
+model TaxonomyItem {
+  id String @id @default(uuid())
+  kind String
+  code String
+  label String
+  active Boolean @default(true)
+  createdAt DateTime @default(now())
+  @@unique([kind,code])
+  @@map("taxonomy_items")
+}
+
+model AiConfig {
+  invocations AiInvocation[]
+  id String @id @default(uuid())
+  label String
+  model String
+  instructions String
+  createdAt DateTime @default(now())
+  createdById String
+  testedAt DateTime?
+  testedTask String?
+  activatedAt DateTime?
+  active Boolean @default(false)
+  jobs AiJob[]
+  @@map("ai_configs")
+}
+
+model AiInvocation {
+  id           String   @id @default(uuid())
+  jobId        String?
+  job          AiJob?   @relation(fields: [jobId], references: [id])
+  configId     String?
+  config       AiConfig? @relation(fields: [configId], references: [id])
+  stage        String
+  model        String
+  startedAt    DateTime @default(now())
+  finishedAt   DateTime?
+  httpStatus   Int?
+  inputTokens  Int?
+  outputTokens Int?
+  totalTokens  Int?
+  cost         Decimal? @db.Decimal(65, 30)
+  currency     String?
+  @@index([jobId, startedAt])
+  @@map("ai_invocations")
+}
+

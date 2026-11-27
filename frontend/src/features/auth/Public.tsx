@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
   Check,
@@ -9,6 +9,9 @@ import {
   FileCheck2,
 } from "lucide-react";
 import { Badge } from "../../shared/components/ui";
+import { api } from "../../shared/api/client";
+import { useSession } from "../../shared/api/session";
+import { afterLogin,homeFor } from "../../app/access";
 export function PublicHome() {
   return (
     <div className="public-shell">
@@ -29,11 +32,11 @@ export function PublicHome() {
             <Link className="button" to="/register">
               Bắt đầu luyện viết <ArrowRight size={17} />
             </Link>
-            <Link className="button secondary" to="/">
-              Khám phá bản demo
+            <Link className="button secondary" to="/practice">
+              Xem kho đề
             </Link>
           </div>
-          <small>Giao diện thử nghiệm · AI và thanh toán mô phỏng</small>
+
         </div>
         <div className="public-features">
           {[
@@ -78,12 +81,13 @@ export function PublicHome() {
         </div>
       </main>
       <footer className="public-footer">
-        Đồ án luyện IELTS Writing · Bản giao diện demo
+        Đồ án luyện IELTS Writing
       </footer>
     </div>
   );
 }
-function PublicHeader() {
+export function PublicHeader() {
+  const {user}=useSession();
   return (
     <header className="public-header">
       <Link className="brand" to="/welcome">
@@ -95,19 +99,45 @@ function PublicHeader() {
       <nav>
         <Link to="/practice">Kho đề</Link>
         <Link to="/courses">Khóa luyện</Link>
-        <Link className="button secondary" to="/login">
-          Đăng nhập
+        <Link className="button secondary" to={user?homeFor(user.role):"/login"}>
+          {user?"Không gian của tôi":"Đăng nhập"}
         </Link>
       </nav>
     </header>
   );
 }
-export function Auth({ kind }: { kind: "login" | "register" | "forgot" }) {
+export function Auth({ kind }: { kind: "login" | "register" | "forgot" | "reset" }) {
   const nav = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
-  const [done, setDone] = useState(false);
+  const [done,setDone]=useState("");
+  const [confirm,setConfirm]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const location=useLocation();
+  const {refresh,changed}=useSession();
+  async function submit(e:React.FormEvent){
+    e.preventDefault();setError("");setBusy(true);
+    try{
+      if(kind==="forgot"){
+        const data=await api<{message:string}>("/auth/password-reset",{method:"POST",body:{email}});
+        setDone(data.message);
+      }else if(kind==="reset"){
+        await api("/auth/password-reset/confirm",{method:"POST",body:{token:new URLSearchParams(location.search).get("token"),password,confirmPassword:confirm}});
+        setDone("Đã đổi mật khẩu. Bạn có thể đăng nhập bằng mật khẩu mới.");
+      }else if(kind==="register"){
+        await api("/auth/register",{method:"POST",body:{displayName:name,email,password,confirmPassword:confirm}});
+        setDone("Đã tạo tài khoản người học. Đăng nhập để bắt đầu viết.");
+      }else{
+        await api("/auth/login",{method:"POST",body:{email,password}});
+        const actor=await refresh();
+        if(!actor)throw new Error("Không khôi phục được phiên đăng nhập.");
+        changed();nav(afterLogin(location.state?.from ?? new URLSearchParams(location.search).get("next"),actor.role),{replace:true});
+      }
+      setPassword("");setConfirm("");
+    }catch(e){setError((e as Error).message);}finally{setBusy(false);}
+  }
   const title =
     kind === "login"
       ? "Chào mừng bạn trở lại."
@@ -154,35 +184,9 @@ export function Auth({ kind }: { kind: "login" | "register" | "forgot" }) {
                 ? "Nhập email bạn đã dùng để đăng ký."
                 : "Tiếp tục từ nơi bạn đã dừng lại."}
           </p>
-          <div className="notice warning">
-            Biểu mẫu demo. Chưa có xác thực hoặc gửi email thật; không nhập mật
-            khẩu đang sử dụng.
-          </div>
-          {done ? (
-            <div role="status">
-              <h3>Đã kiểm tra biểu mẫu hợp lệ</h3>
-              <p>
-                {kind === "forgot"
-                  ? "Trong bản hoàn chỉnh, hệ thống sẽ gửi hướng dẫn nếu email phù hợp. Bản demo chưa gửi email."
-                  : "Bản demo không tạo tài khoản thật hoặc lưu mật khẩu. Bạn có thể xem trước không gian người học bằng dữ liệu mẫu."}
-              </p>
-              <Link className="button full" to="/">
-                Vào không gian mẫu
-              </Link>
-            </div>
-          ) : (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (kind === "login") {
-                  setPassword("");
-                  nav("/");
-                } else {
-                  setPassword("");
-                  setDone(true);
-                }
-              }}
-            >
+          {error&&<div className="notice warning" role="alert">{error}</div>}
+          {done?<p role="status">{done}</p>:(
+            <form onSubmit={submit}>
               {kind === "register" && (
                 <label className="field">
                   Tên hiển thị
@@ -194,23 +198,23 @@ export function Auth({ kind }: { kind: "login" | "register" | "forgot" }) {
                   />
                 </label>
               )}
-              <label className="field">
+              {kind!=="reset" && (<label className="field">
                 Email
                 <input
                   type="email"
-                  autoComplete="off"
+                  autoComplete="email"
                   placeholder="ban@example.com"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                 />
-              </label>
+              </label>)}
               {kind !== "forgot" && (
                 <label className="field">
-                  Mật khẩu mẫu
+                  Mật khẩu
                   <input
                     type="password"
-                    autoComplete="new-password"
+                    autoComplete={kind==="login"?"current-password":"new-password"}
                     minLength={8}
                     placeholder="Ít nhất 8 ký tự"
                     required
@@ -219,17 +223,18 @@ export function Auth({ kind }: { kind: "login" | "register" | "forgot" }) {
                   />
                 </label>
               )}
+              {(kind==="register"||kind==="reset") && <label className="field">Xác nhận mật khẩu<input type="password" autoComplete="new-password" value={confirm} required onChange={e=>setConfirm(e.target.value)}/></label>}
               {kind === "login" && (
                 <Link className="text-link auth-forgot" to="/forgot-password">
                   Quên mật khẩu?
                 </Link>
               )}
-              <button className="button full">
-                {kind === "login"
-                  ? "Đăng nhập mô phỏng"
+              <button className="button full" disabled={busy}>
+                {busy ? "Đang gửi…" : kind === "login"
+                  ? "Đăng nhập"
                   : kind === "register"
-                    ? "Thử đăng ký"
-                    : "Thử yêu cầu khôi phục"}
+                    ? "Đăng ký"
+                    : kind==="reset"?"Đổi mật khẩu":"Gửi yêu cầu khôi phục"}
                 <ArrowRight size={16} />
               </button>
             </form>

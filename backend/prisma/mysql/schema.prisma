@@ -1,0 +1,13 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+
+model OperationLock {
+  id String @id
+  @@map("operation_locks")
+}

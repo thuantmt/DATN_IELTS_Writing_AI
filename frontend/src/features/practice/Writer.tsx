@@ -1,425 +1,160 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
-import {
-  ArrowLeft,
-  Check,
-  Clock3,
-  Save,
-  Send,
-  Sparkles,
-  Undo2,
-} from "lucide-react";
-import { useStore } from "../../shared/api/demoStore";
-import { Badge, EnergyChart, Empty, Modal } from "../../shared/components/ui";
-import { canOpenQuestion } from "../../shared/domain/rules";
-import type { Mode, Version } from "../../shared/domain/types";
-import { FeedbackPanel } from "../feedback/FeedbackPanel";
-import { EssayEditor } from "./EssayEditor";
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { ArrowLeft, Check, Save, Send } from 'lucide-react';
+import { api } from '../../shared/api/client';
+import { Badge, Modal } from '../../shared/components/ui';
+import { EvaluationPanel, FeedbackPanel } from '../feedback/FeedbackPanel';
+import { EssayEditor } from './EssayEditor';
+import { errorMessage, LoadState, useResource, type Draft, type EditorData, type Version } from './api';
+
+const loadEssay=(id:string)=>api<EditorData>('/essays/'+encodeURIComponent(id));
+type SaveState='idle'|'saving'|'error'|'conflict';
+
 export default function Writer() {
-  const { id = "q1" } = useParams();
-  const [params] = useSearchParams();
-  return <Editor key={id + "-" + params.get("mode")} id={id} />;
+  const {id=''}=useParams();
+  const resource=useResource(id,loadEssay);
+  return resource.value?<Editor key={id} essay={resource.value}/>:<LoadState {...resource}/>;
 }
-function Editor({ id }: { id: string }) {
-  const { state, update, toast } = useStore();
-  const [params] = useSearchParams();
-  const q = state.questions.find((q) => q.id === id);
-  const stored = state.drafts[id];
-  const freshTest =
-    params.get("mode") === "test" &&
-    (stored?.mode !== "test" || stored?.locked);
-  const saved = freshTest ? undefined : stored;
-  const initialMode: Mode =
-    params.get("mode") === "test" ? "test" : saved?.mode || "practice";
-  const [mode, setMode] = useState<Mode>(initialMode);
-  const [text, setText] = useState(saved?.text || "");
-  const [outline, setOutline] = useState(saved?.outline || "");
-  const [outlineOpen, setOutlineOpen] = useState(false);
-  const [selection, setSelection] = useState("");
-  const [input, setInput] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState(false);
-  const [locked, setLocked] = useState(
-    initialMode === "test" && saved?.mode !== "test" ? false : !!saved?.locked,
-  );
-  const [deadline, setDeadline] = useState(
-    saved?.mode === "test" && saved.deadline
-      ? saved.deadline
-      : Date.now() + (q?.task === "Task 1" ? 20 : 40) * 60000,
-  );
-  const [remaining, setRemaining] = useState(
-    Math.max(0, Math.ceil((deadline - Date.now()) / 1000)),
-  );
-  const editor = useRef<HTMLTextAreaElement>(null);
-  const versions = state.versions.filter((v) => v.questionId === id);
-  const latest =
-    locked && !text.trim() ? undefined : versions[versions.length - 1];
-  const context =
-    locked && latest ? latest.id : `draft-${id}-${versions.length + 1}`;
-  const feedbackLocked = mode === "test" && !locked;
-  const messages = state.chats[context] || [];
-  const count = text.trim().split(/\s+/).filter(Boolean).length;
-  const access = canOpenQuestion(state, id);
-  const latestDraft = useRef({
-    questionId: id,
-    text,
-    outline,
-    mode,
-    locked,
-    deadline,
-    savedAt: new Date().toISOString(),
-  });
-  latestDraft.current = {
-    questionId: id,
-    text,
-    outline,
-    mode,
-    locked,
-    deadline,
-    savedAt: new Date().toISOString(),
-  };
-  useEffect(
-    () => () => {
-      if (access) {
-        const d = latestDraft.current;
-        update((s) => ({ ...s, drafts: { ...s.drafts, [id]: d } }));
+
+function Editor({essay}:{essay:EditorData}) {
+  const q=essay.questionVersion;
+  const [draft,setDraft]=useState(essay.draft);
+  const [text,setText]=useState(draft.text),[outline,setOutline]=useState(draft.outline);
+  const [versions,setVersions]=useState(essay.versions);
+  const [outlineOpen,setOutlineOpen]=useState(Boolean(essay.draft.outline));
+  const [selection,setSelection]=useState(''),[saveState,setSaveState]=useState<SaveState>('idle');
+  const [serverCopy,setServerCopy]=useState<Draft|null>(null);
+  const [error,setError]=useState(''),[submitting,setSubmitting]=useState(false);
+  const [confirm,setConfirm]=useState(false),[editing,setEditing]=useState(false);
+  const [submitted,setSubmitted]=useState(Boolean(essay.assessmentSession?.submittedAt));
+  const clock=useRef({now:Date.parse(essay.serverTime),anchor:performance.now()});
+  const serverNow=()=>clock.current.now+performance.now()-clock.current.anchor;
+  const [now,setNow]=useState(serverNow);
+  const deadline=essay.assessmentSession?Date.parse(essay.assessmentSession.deadline):undefined;
+  const remaining=deadline===undefined?null:Math.max(0,Math.ceil((deadline-now)/1000));
+  const latest=versions[0];
+  const locked=!essay.writable || submitted || remaining===0 || (!editing && latest?.draftRevision===draft.revision);
+  const dirty=text!==draft.text || outline!==draft.outline;
+  const editor=useRef<HTMLTextAreaElement>(null);
+  const local=useRef({text,outline}),saved=useRef(draft);
+  local.current={text,outline};
+  const inflight=useRef<Promise<Draft>|null>(null);
+  const key=useRef({revision:-1,value:''});
+  const [endedMessage,setEndedMessage]=useState('');
+  useEffect(()=>{
+    if (remaining===null || submitted) return;
+    const timer=setInterval(()=>setNow(serverNow()),1000);
+    return ()=>clearInterval(timer);
+  },[remaining===null,submitted]);
+  useEffect(()=>{
+    if (remaining!==0 || submitted) return;
+    let alive=true;
+    const refresh=()=>loadEssay(essay.id).then(e=>{
+      if(!alive || !e.assessmentSession?.submittedAt) return;
+      setVersions(e.versions);setSubmitted(true);setEndedMessage('Hết giờ. Máy chủ đã chốt nội dung lưu trước hạn.');
+    }).catch(e=>{if(alive)setError(errorMessage(e));});
+    void refresh();
+    const timer=setInterval(refresh,5000);
+    return ()=>{alive=false;clearInterval(timer);};
+  },[remaining,submitted,essay.id]);
+
+  const save=useCallback(async():Promise<Draft>=>{
+    // A manual submit may arrive while autosave is in flight. Wait for that acknowledgement,
+    // then compare against what is currently in the editor.
+    while(inflight.current) await inflight.current;
+    const values=local.current,base=saved.current;
+    if(values.text===base.text && values.outline===base.outline) return base;
+    setSaveState('saving');setError('');
+    const request=api<Draft>('/essays/'+essay.id+'/draft',{method:'PATCH',body:{...values,expectedRevision:base.revision}})
+      .then(next=>{saved.current=next;setDraft(next);setSaveState('idle');return next;})
+      .catch((e:unknown)=>{
+        if((e as {status?:number}).status===409) setSaveState('conflict'); else setSaveState('error');
+        setError(errorMessage(e));throw e;
+      }).finally(()=>{inflight.current=null;});
+    inflight.current=request;
+    return request;
+  },[essay.id]);
+  useEffect(()=>{
+    if (!dirty || locked || saveState!=='idle' || submitting) return;
+    const timer=setTimeout(()=>{void save().catch(()=>{});},5000);
+    return ()=>clearTimeout(timer);
+  },[dirty,locked,text,outline,saveState,save,submitting]);
+  useEffect(()=>{
+    if (!dirty) return;
+    function unload(e:BeforeUnloadEvent){e.preventDefault();e.returnValue='';}
+    function navigation(e:MouseEvent){
+      const link=(e.target as Element|null)?.closest('a[href]');
+      if(link && !window.confirm('Bản nháp còn nội dung chưa lưu. Rời trang?')) {e.preventDefault();e.stopPropagation();}
+    }
+    window.addEventListener('beforeunload',unload);document.addEventListener('click',navigation,true);
+    return ()=>{window.removeEventListener('beforeunload',unload);document.removeEventListener('click',navigation,true);};
+  },[dirty]);
+  async function fetchConflict() {
+    try {setServerCopy((await loadEssay(essay.id)).draft);} catch(e){setError(errorMessage(e));}
+  }
+  function resolveConflict(keepLocal:boolean) {
+    if(!serverCopy)return;
+    saved.current=serverCopy;setDraft(serverCopy);setServerCopy(null);
+    if(!keepLocal){setText(serverCopy.text);setOutline(serverCopy.outline);}
+    setSaveState('idle');setError('');
+  }
+  async function submit(){
+    if(submitting || saveState==='conflict')return;
+    setSubmitting(true);setError('');
+    try{
+      const current=await save();
+      if(essay.assessmentSession) {
+        await api('/assessment-sessions/'+essay.assessmentSession.id+'/submit',{method:'POST',body:{}});
+        setSubmitted(true);setVersions((await loadEssay(essay.id)).versions);
+      } else {
+        if(key.current.revision!==current.revision) key.current={revision:current.revision,value:crypto.randomUUID()};
+        const v=await api<Version>('/essays/'+essay.id+'/versions',{method:'POST',headers:{'Idempotency-Key':key.current.value},
+          body:{draftRevision:current.revision,parentVersionId:latest?.id}});
+        setVersions(rows=>[v,...rows.filter(row=>row.id!==v.id)]);setEditing(false);
       }
-    },
-    [id, access],
-  );
-  useEffect(() => {
-    if (!access) return;
-    const timer = setTimeout(() => {
-      update((s) => ({
-        ...s,
-        drafts: {
-          ...s.drafts,
-          [id]: {
-            questionId: id,
-            text,
-            outline,
-            mode,
-            locked,
-            deadline: mode === "test" ? deadline : undefined,
-            savedAt: new Date().toISOString(),
-          },
-        },
-      }));
-    }, 700);
-    return () => clearTimeout(timer);
-  }, [text, outline, mode, locked, deadline, id, access]);
-  useEffect(() => {
-    if (mode !== "test" || locked) return;
-    const timer = setInterval(
-      () =>
-        setRemaining(Math.max(0, Math.ceil((deadline - Date.now()) / 1000))),
-      1000,
-    );
-    return () => clearInterval(timer);
-  }, [mode, locked, deadline]);
-  useEffect(() => {
-    if (mode === "test" && remaining === 0 && !locked) {
-      setLocked(true);
-      if (text.trim()) submit();
-      else toast("Hết giờ. Bài trống được ghi nhận chưa làm, không cấp điểm.");
-    }
-  }, [remaining, mode, locked]);
-  function submit() {
-    if (!text.trim()) {
-      toast("Hãy viết bài trước khi nộp.");
-      return;
-    }
-    if (locked && latest) {
-      setConfirm(false);
-      return;
-    }
-    setConfirm(false);
-    setLocked(true);
-    const version: Version = {
-      id: "v-" + crypto.randomUUID(),
-      essayId: "essay-" + id,
-      questionId: id,
-      number: versions.length + 1,
-      text,
-      mode,
-      createdAt: new Date().toISOString(),
-    };
-    update((s) => ({
-      ...s,
-      versions: [...s.versions, version],
-      drafts: {
-        ...s.drafts,
-        [id]: {
-          questionId: id,
-          text,
-          outline,
-          mode,
-          locked: true,
-          deadline,
-          savedAt: new Date().toISOString(),
-        },
-      },
-    }));
-    toast("Đã lưu phiên bản. Kết quả AI bên dưới chỉ là mẫu giao diện.");
+    } catch(e){setError(errorMessage(e));} finally{setConfirm(false);setSubmitting(false);}
   }
-  function demoEvaluate() {
-    if (!latest) return;
-    update((s) => ({
-      ...s,
-      versions: s.versions.map((v) =>
-        v.id === latest.id
-          ? {
-              ...v,
-              ai: {
-                scores: [6, 6.5, 6, 6],
-                note: "Kết quả mẫu để xem giao diện; không phải điểm chấm nội dung của bạn.",
-                evidence: v.text.split(/[.!?]/)[0] || v.text.slice(0, 150),
-                suggestion:
-                  "Đây là vị trí hiển thị hướng dẫn cải thiện sau khi tích hợp dịch vụ AI thật.",
-              },
-            }
-          : v,
-      ),
-    }));
-  }
-  function sendChat(selected?: string) {
-    if (feedbackLocked) return;
-    const query = selected ? `Góp ý cho đoạn: “${selected}”` : input.trim();
-    if (!query) {
-      toast("Nhập câu hỏi hoặc chọn một đoạn trong bài.");
-      return;
-    }
-    const key = context;
-    const quote = selected || text.slice(0, 160);
-    setInput("");
-    setBusy(true);
-    const user = {
-      id: crypto.randomUUID(),
-      role: "user" as const,
-      text: query,
-    };
-    update((s) => ({
-      ...s,
-      chats: { ...s.chats, [key]: [...(s.chats[key] || []), user] },
-    }));
-    window.setTimeout(() => {
-      update((s) => ({
-        ...s,
-        chats: {
-          ...s.chats,
-          [key]: [
-            ...(s.chats[key] || []),
-            {
-              id: crypto.randomUUID(),
-              role: "assistant",
-              text: `[Phản hồi mô phỏng]\nNgữ cảnh đã chọn: “${quote || "Chưa có đoạn viết"}”\n\nKhi kết nối AI, nhận xét sẽ dựa trên đề và phiên bản này. Trong lúc chờ, hãy tự kiểm tra: câu có một ý chính rõ ràng không? Ví dụ đã giải thích được luận điểm chưa?\n\nBạn có thể sửa đoạn ngay trong trình soạn thảo. Góp ý đoạn không tạo band toàn bài.`,
-            },
-          ],
-        },
-      }));
-      setBusy(false);
-    }, 650);
-  }
-  if (!q || !access)
-    return (
-      <Empty
-        title="Đề chưa mở cho tài khoản này"
-        description="Đề trong khóa cần ghi danh còn hiệu lực. Đề chưa xuất bản chưa thể làm bài mới."
-        action={
-          <Link className="button" to="/courses">
-            Xem khóa luyện
-          </Link>
-        }
-      />
-    );
-
-  const minimumWords = q.task === "Task 1" ? 150 : 250;
-  const versionNumber = latest?.number || 1;
-  const contextLabel = locked ? `V${versionNumber}` : "Bản nháp";
-
-  return (
-    <>
-      <div className="writer-top">
-        <Link className="text-link muted" to="/practice">
-          <ArrowLeft size={16} /> Kho đề
-        </Link>
-        <div className="inline">
-          <Badge tone="neutral">{q.task}</Badge>
-          <span className="small">{q.type}</span>
-        </div>
-        <span className="save-state">
-          <Check size={14} /> Lưu tự động trên trình duyệt
-        </span>
+  const count=text.trim().split(/\s+/).filter(Boolean).length;
+  const min=q.task==='Task 1'?150:250;
+  const saveLabel=saveState==='saving'?'Đang lưu…':saveState==='conflict'?'Xung đột bản nháp':saveState==='error'?'Lưu chưa thành công':dirty?'Có thay đổi chưa lưu':'Đã lưu';
+  return <>
+    <div className="writer-top"><Link className="text-link muted" to="/practice"><ArrowLeft size={16}/> Kho đề</Link>
+      <div className="inline"><Badge tone="neutral">{q.task}</Badge><span>{q.type}</span></div>
+      <span className="save-state" role="status"><Check size={14}/>{saveLabel}</span></div>
+    <div className="writer-title"><h1>{q.title}</h1><div className="inline">
+      <Badge tone={essay.mode==='test'?'gold':'green'}>{essay.mode==='test'?'Kiểm tra độc lập':'Luyện có AI'}</Badge>
+      {remaining!==null && !submitted && <span className="timer">{Math.floor(remaining/60)}:{String(remaining%60).padStart(2,'0')}</span>}
+      {essay.assessmentSession && <Link to="/assessment">Hai phần kiểm tra</Link>}
+    </div></div>
+    {endedMessage && <p role="status">{endedMessage}</p>}
+    {error && <div className="notice warning" role="alert">{error}
+      {saveState==='error' && !locked && <button onClick={()=>void save().catch(()=>{})}>Thử lưu lại</button>}
+      {saveState==='conflict' && !locked && <button onClick={fetchConflict}>Đối chiếu bản máy chủ</button>}
+    </div>}
+    {serverCopy && <Modal title={'Bản trên máy chủ · revision '+serverCopy.revision} onClose={()=>setServerCopy(null)}>
+      <h3>Dàn ý</h3><p className="essay-text">{serverCopy.outline}</p><h3>Bài viết</h3><p className="essay-text">{serverCopy.text}</p>
+      <button className="button secondary" onClick={()=>resolveConflict(false)}>Dùng bản máy chủ</button>{' '}
+      <button className="button" onClick={()=>resolveConflict(true)}>Giữ nội dung của tôi để lưu tiếp</button>
+    </Modal>}
+    <div className="writing-layout"><div className="writing-main">
+      <section className="card prompt-card"><div className="section-title"><h3>Đề bài</h3><small>Ít nhất {min} từ</small></div>
+        <p>{q.prompt}</p>{q.imageUrl && <img src={q.imageUrl} alt={'Biểu đồ cho '+q.title} style={{maxWidth:'100%'}}/>}<small>{q.source}</small></section>
+      <EssayEditor editorRef={editor} text={text} outline={outline} locked={locked || submitting} outlineOpen={outlineOpen} versionNumber={latest?.versionNo || 1}
+        wordCount={count} minimumWords={min} onTextChange={setText} onOutlineChange={setOutline} onToggleOutline={()=>setOutlineOpen(b=>!b)} onSelectionChange={setSelection}/>
+      <div className="writer-actions">
+        {latest && essay.writable && essay.mode==='practice' && locked && <button className="button secondary" onClick={()=>setEditing(true)}>Sửa thành V{latest.versionNo+1}</button>}
+        {!locked && <><button className="button secondary" disabled={!dirty || submitting || saveState==='conflict'} onClick={()=>void save().catch(()=>{})}><Save size={16}/> Lưu nháp</button>
+          <button className="button" disabled={submitting || saveState==='conflict' || (!text.trim()&&!essay.assessmentSession) || (!dirty&&latest?.draftRevision===draft.revision&&!essay.assessmentSession)}
+            onClick={()=>setConfirm(true)}><Send size={16}/>{essay.assessmentSession?'Nộp cả phiên kiểm tra':'Nộp bài'}</button></>}
       </div>
-      <div className="writer-title">
-        <h1>{q.title}</h1>
-        <div className="inline">
-          <Badge tone={mode === "test" ? "gold" : "green"}>
-            {mode === "test" ? "Kiểm tra độc lập" : "Luyện có AI"}
-          </Badge>
-          {mode === "test" && (
-            <span className="timer">
-              <Clock3 size={16} />
-              {Math.floor(remaining / 60)}:
-              {String(remaining % 60).padStart(2, "0")}
-            </span>
-          )}
-        </div>
-      </div>
-      <div className="writing-layout">
-        <div className="writing-main">
-          <section className="card prompt-card">
-            <div className="section-title">
-              <h3>Đề bài</h3>
-              <span className="small muted">
-                {`Ít nhất ${minimumWords} từ`}
-              </span>
-            </div>
-            <p>{q.prompt}</p>
-            {q.task === "Task 1" && <EnergyChart />}
-            <small>{q.source}</small>
-          </section>
-          <EssayEditor
-            editorRef={editor}
-            text={text}
-            outline={outline}
-            outlineOpen={outlineOpen}
-            locked={locked}
-            versionNumber={versionNumber}
-            wordCount={count}
-            minimumWords={minimumWords}
-            onTextChange={setText}
-            onOutlineChange={setOutline}
-            onToggleOutline={() => setOutlineOpen(!outlineOpen)}
-            onSelectionChange={setSelection}
-          />
-          <div className="writer-actions">
-            {locked ? (
-              <button
-                className="button secondary"
-                onClick={() => {
-                  setLocked(false);
-                  setMode("practice");
-                  setRemaining(2400);
-                  setDeadline(Date.now() + 2400000);
-                  toast(
-                    "Bạn đang sửa bản nháp mới. Điểm của bản cũ được giữ riêng.",
-                  );
-                }}
-              >
-                <Undo2 size={16} />
-                Viết lại thành V{versionNumber + 1}
-              </button>
-            ) : (
-              <button
-                className="button secondary"
-                disabled={!selection || feedbackLocked}
-                onClick={() => sendChat(selection)}
-              >
-                <Sparkles size={16} />
-                Góp ý đoạn đã chọn
-              </button>
-            )}
-            <button
-              className="button"
-              disabled={locked || !text.trim()}
-              onClick={() => setConfirm(true)}
-            >
-              <Send size={16} />
-              Nộp bài
-            </button>
-          </div>
-          {locked && latest && (
-            <section className="card result-card">
-              <div className="section-title">
-                <h3>Kết quả AI · V{latest.number}</h3>
-                <Badge tone="gold">Mô phỏng</Badge>
-              </div>
-              {latest.ai ? (
-                <>
-                  <div className="score-grid">
-                    {latest.ai.scores.map((score, i) => (
-                      <div key={i}>
-                        <strong>{score.toFixed(1)}</strong>
-                        <span>
-                          {
-                            [
-                              q.task === "Task 1" ? "TA" : "TR",
-                              "CC",
-                              "LR",
-                              "GRA",
-                            ][i]
-                          }
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                  <p>{latest.ai.note}</p>
-                  <Link className="text-link" to="/reviews">
-                    Gửi phiên bản này cho giảng viên{" "}
-                    <ArrowLeft
-                      size={15}
-                      style={{ transform: "rotate(180deg)" }}
-                    />
-                  </Link>
-                </>
-              ) : (
-                <>
-                  <p>
-                    Bản nộp đã được lưu. AI thật chưa được kết nối; bạn có thể
-                    xem một bộ kết quả mẫu để kiểm tra giao diện.
-                  </p>
-                  <button className="button secondary" onClick={demoEvaluate}>
-                    Xem kết quả AI mẫu
-                  </button>
-                </>
-              )}
-            </section>
-          )}
-        </div>
-        <FeedbackPanel
-          contextLabel={`Ngữ cảnh: ${q.task} · ${contextLabel}`}
-          locked={feedbackLocked}
-          messages={messages}
-          busy={busy}
-          input={input}
-          canSuggestFeedback={Boolean(text.trim())}
-          onInputChange={setInput}
-          onSuggestFeedback={() => sendChat(selection || text.slice(0, 160))}
-          onSend={sendChat}
-        />
-      </div>
-      {confirm && (
-        <Modal
-          title="Chốt phiên bản bài viết?"
-          onClose={() => setConfirm(false)}
-        >
-          <p>
-            {q.task} · V{versions.length + 1} · {count} từ
-          </p>
-          {count < minimumWords && (
-            <div className="notice warning">
-              Bài chưa đạt số từ tối thiểu. Bạn vẫn có thể nộp để lưu phiên bản.
-            </div>
-          )}
-          <p>
-            Nội dung đã nộp sẽ được giữ nguyên. Sửa tiếp sẽ tạo phiên bản mới.
-            Thao tác này không trừ lượt chấm giảng viên.
-          </p>
-          <div className="modal-actions">
-            <button
-              className="button secondary"
-              onClick={() => setConfirm(false)}
-            >
-              Viết tiếp
-            </button>
-            <button className="button" onClick={submit}>
-              <Save size={16} />
-              Chốt bản nộp
-            </button>
-          </div>
-        </Modal>
-      )}
-    </>
-  );
+      {latest && <><EvaluationPanel key={latest.id} essayVersionId={latest.id}/><Link className="text-link" to="/reviews">Gửi phiên bản cho giảng viên</Link></>}
+    </div><FeedbackPanel essayId={essay.id} revision={draft.revision} selectedText={selection} dirty={dirty} locked={(essay.mode==='test'&&!submitted) || (!essay.writable && !latest)}
+      essayVersionId={locked?latest?.id:undefined}/></div>
+    {confirm && <Modal title={essay.assessmentSession?'Chốt tất cả Task trong phiên?':'Chốt phiên bản bài viết?'} onClose={()=>{if(!submitting)setConfirm(false);}}>
+      <p>{q.task} · {count} từ. Máy chủ sẽ lưu bản đã nộp để bạn có thể xem lại.</p>
+      {essay.assessmentSession && <p>Các Task khác sẽ được chốt theo bản nháp đã lưu trên máy chủ.</p>}
+      {count<min && <div className="notice warning">Bài chưa đạt số từ tối thiểu.</div>}
+      <button className="button" onClick={submit} disabled={submitting}>{submitting?'Đang nộp…':'Chốt bản nộp'}</button>
+    </Modal>}
+  </>;
 }

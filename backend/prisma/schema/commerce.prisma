@@ -1,0 +1,220 @@
+model Product {
+  id String @id @default(cuid())
+  kind String @unique
+  title String
+  credits Int
+  durationDays Int?
+  task String?
+  groupId String?
+  group CourseGroup? @relation(fields: [groupId], references: [id])
+  orders Order[]
+  @@map("products")
+}
+
+model CourseGroup {
+  id String @id @default(cuid())
+  name String
+  courseTitle String
+  teacherId String?
+  teacher User? @relation(fields: [teacherId], references: [id])
+  products Product[]
+  assignments Assignment[]
+  enrollments Enrollment[]
+  @@map("course_groups")
+}
+
+model Order {
+  id String @id @default(cuid())
+  learnerId String
+  learner User @relation("OrderBuyer", fields: [learnerId], references: [id])
+  productId String
+  product Product @relation(fields: [productId], references: [id])
+  key String
+  status String @default("pending")
+  kind String
+  title String
+  credits Int
+  durationDays Int?
+  task String?
+  groupId String?
+  reference String?
+  reason String?
+  handledById String?
+  handledBy User? @relation("OrderAdmin", fields: [handledById], references: [id])
+  handledAt DateTime?
+  createdAt DateTime @default(now())
+  enrollment Enrollment?
+  grant CreditGrant?
+  @@unique([learnerId, key])
+  @@map("orders")
+}
+
+model Enrollment {
+  id String @id @default(cuid())
+  learnerId String
+  learner User @relation(fields: [learnerId], references: [id])
+  groupId String
+  group CourseGroup @relation(fields: [groupId], references: [id])
+  orderId String @unique
+  order Order @relation(fields: [orderId], references: [id])
+  startsAt DateTime @default(now())
+  expiresAt DateTime
+  submissions AssignmentSubmission[]
+  exercises GroupExercise[]
+  @@index([learnerId, groupId, expiresAt])
+  @@map("enrollments")
+}
+
+model GroupExercise {
+  id String @id @default(cuid())
+  enrollmentId String
+  enrollment Enrollment @relation(fields:[enrollmentId], references:[id], onDelete:NoAction)
+  teacherId String
+  teacher User @relation(fields:[teacherId], references:[id], onDelete:NoAction)
+  questionVersionId String
+  questionVersion QuestionVersion @relation(fields:[questionVersionId], references:[id], onDelete:NoAction)
+  key String
+  instruction String
+  answer String?
+  createdAt DateTime @default(now())
+  submittedAt DateTime?
+  @@unique([teacherId, key])
+  @@index([enrollmentId])
+  @@map("group_exercises")
+}
+
+model CreditGrant {
+  id String @id @default(cuid())
+  learnerId String
+  learner User @relation(fields: [learnerId], references: [id])
+  orderId String @unique
+  order Order @relation(fields: [orderId], references: [id])
+  kind String
+  task String?
+  issued Int
+  remaining Int
+  expiresAt DateTime?
+  ledger CreditLedger[]
+  reviews ReviewRequest[]
+  @@map("credit_grants")
+}
+
+model CreditLedger {
+  id String @id @default(cuid())
+  grantId String
+  grant CreditGrant @relation(fields: [grantId], references: [id])
+  eventKey String @unique
+  reviewId String?
+  review ReviewRequest? @relation(fields: [reviewId], references: [id])
+  delta Int
+  reason String
+  createdAt DateTime @default(now())
+  @@map("credit_ledger")
+}
+
+model Assignment {
+  id String @id @default(cuid())
+  groupId String
+  group CourseGroup @relation(fields: [groupId], references: [id])
+  questionVersionId String
+  questionVersion QuestionVersion @relation(fields: [questionVersionId], references: [id])
+  title String
+  week Int
+  mode String @default("practice")
+  opensAt DateTime?
+  dueAt DateTime?
+  submissions AssignmentSubmission[]
+  @@unique([groupId, week])
+  @@map("assignments")
+}
+
+model AssignmentSubmission {
+  id String @id @default(cuid())
+  assignmentId String
+  assignment Assignment @relation(fields: [assignmentId], references: [id])
+  enrollmentId String
+  enrollment Enrollment @relation(fields: [enrollmentId], references: [id])
+  learnerId String
+  learner User @relation(fields: [learnerId], references: [id])
+  essayVersionId String
+  essayVersion EssayVersion @relation(fields: [essayVersionId], references: [id])
+  submittedAt DateTime @default(now())
+  @@unique([assignmentId, enrollmentId])
+  @@map("assignment_submissions")
+}
+
+model ReviewRequest {
+  id String @id @default(cuid())
+  learnerId String
+  learner User @relation("ReviewOwner", fields: [learnerId], references: [id])
+  essayVersionId String
+  essayVersion EssayVersion @relation(fields: [essayVersionId], references: [id])
+  creditGrantId String
+  creditGrant CreditGrant @relation(fields:[creditGrantId], references:[id])
+  assignedTeacherId String
+  assignedTeacher User @relation("ReviewTeacher", fields:[assignedTeacherId], references:[id])
+  key String
+  task String
+  status String @default("waiting")
+  reason String?
+  createdAt DateTime @default(now())
+  dueAt DateTime
+  returnedAt DateTime?
+  evaluation TeacherEvaluation?
+  ledger CreditLedger[]
+  events ReviewEvent[]
+  @@unique([learnerId, key])
+  @@index([essayVersionId, status])
+  @@map("review_requests")
+}
+
+model ReviewEvent {
+  id String @id @default(cuid())
+  reviewId String
+  review ReviewRequest @relation(fields:[reviewId], references:[id])
+  actorId String
+  actor User @relation(fields:[actorId], references:[id])
+  action String
+  reason String
+  teacherId String?
+  createdAt DateTime @default(now())
+  @@map("review_events")
+}
+
+model TeacherEvaluation {
+  reviewId String @id
+  review ReviewRequest @relation(fields:[reviewId], references:[id])
+  scores Float[]
+  evidence String
+  note String
+  suggestion String
+  publishedAt DateTime?
+  @@map("teacher_evaluations")
+}
+
+model SupportTicket {
+  id String @id @default(cuid())
+  userId String
+  user User @relation("TicketReporter", fields:[userId], references:[id])
+  questionId String?
+  question Question? @relation(fields:[questionId], references:[id], onDelete:SetNull)
+  jobId String?
+  job AiJob? @relation(fields:[jobId], references:[id], onDelete:SetNull)
+  resolvedById String?
+  resolvedBy User? @relation("TicketResolver", fields:[resolvedById], references:[id], onDelete:SetNull)
+  attachment SupportAttachment?
+  text String
+  status String @default("open")
+  createdAt DateTime @default(now())
+  resolvedAt DateTime?
+  @@map("support_tickets")
+}
+
+model SupportAttachment {
+  ticketId String @id
+  ticket SupportTicket @relation(fields:[ticketId], references:[id], onDelete:Cascade)
+  name String
+  mime String
+  bytes Bytes
+  @@map("support_attachments")
+}

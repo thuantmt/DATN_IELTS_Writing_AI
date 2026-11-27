@@ -10,14 +10,21 @@ import {
   TrendingUp,
   GraduationCap,
 } from "lucide-react";
-import { useStore } from "../../shared/api/demoStore";
+import { api } from "../../shared/api/client";
+import { useSession } from "../../shared/api/session";
+import { LoadState, useResource, type Attempt, type ProgressData, type Question } from "../practice/api";
 import {
   Badge,
   Heading,
   SectionTitle,
   DateLabel
 } from "../../shared/components/ui";
-import { activeCourse } from "../../shared/domain/rules";
+const loadDashboard = async () => {
+  const [essays,questions,progress]=await Promise.all([
+    api<{items:Attempt[]}>("/essays"),api<{items:Question[]}>("/questions"),api<ProgressData>("/me/progress")
+  ]);
+  return {essays:essays.items,questions:questions.items,progress};
+};
 
 const illustrationUrl = new URL(
   "../../assets/writepath-illustration.webp",
@@ -25,15 +32,17 @@ const illustrationUrl = new URL(
 ).href;
 
 export default function Dashboard() {
-  const { state } = useStore();
-  const drafts = Object.values(state.drafts);
-  const current = drafts.find((d) => !d.locked);
-  const question = state.questions.find((q) => q.id === current?.questionId);
+  const {user}=useSession();
+  const {value:state,...loading}=useResource(user?.id || "",loadDashboard);
+  if (!state) return <LoadState {...loading}/>;
+  const {progress}=state;
+  const current=state.essays.filter(e=>!e.assessmentSession?.submittedAt).sort((a,b)=>Date.parse(b.draft.savedAt)-Date.parse(a.draft.savedAt))[0];
+  const question=current?.questionVersion;
   return (
     <>
       <Heading
         eyebrow="KHÔNG GIAN CỦA BẠN"
-        title="Chào Minh Anh, viết tốt hơn mỗi ngày."
+        title={`Chào ${user?.displayName}, viết tốt hơn mỗi ngày.`}
         description="Một ý tưởng rõ ràng. Một đoạn viết tốt hơn. Một bước gần mục tiêu."
         action={
           <Link className="button secondary" to="/assessment">
@@ -66,7 +75,7 @@ export default function Dashboard() {
         <Stat
           icon={<Target />}
           label="Band mục tiêu"
-          value={state.target.toFixed(1)}
+          value={progress.targetBand.toFixed(1)}
           sub="Đích đến của bạn"
           tone="green"
         />
@@ -74,7 +83,7 @@ export default function Dashboard() {
           icon={<PenLine />}
           label="Bài đã luyện"
           value={String(
-            new Set(state.versions.map((v) => v.essayId)).size,
+            progress.questionCount,
           ).padStart(2, "0")}
           sub="Tính theo đề, không theo bản sửa"
           tone="blue"
@@ -82,7 +91,7 @@ export default function Dashboard() {
         <Stat
           icon={<BookOpen />}
           label="Bản viết đã lưu"
-          value={String(state.versions.length).padStart(2, "0")}
+          value={String(progress.versionCount).padStart(2, "0")}
           sub="Sẵn sàng xem lại và cải thiện"
           tone="orange"
         />
@@ -90,10 +99,10 @@ export default function Dashboard() {
           icon={<GraduationCap />}
           label="Lượt chấm còn lại"
           value={String(
-            state.singleCredits +
-              (activeCourse(state) ? state.enrollment!.credits : 0),
+            progress.singleCredits +
+              progress.courseCredits,
           ).padStart(2, "0")}
-          sub={`${state.singleCredits} lượt lẻ · ${activeCourse(state) ? state.enrollment!.credits : 0} lượt khóa`}
+          sub={`${progress.singleCredits} lượt lẻ · ${progress.courseCredits} lượt khóa`}
           tone="purple"
         />
       </div>
@@ -112,22 +121,22 @@ export default function Dashboard() {
               <PenLine size={23} />
             </div>
             <div className="grow">
-              <div className="inline">
-                <Badge tone="neutral">{question?.task || "Task 2"}</Badge>
+              {question && <div className="inline">
+                <Badge tone="neutral">{question.task}</Badge>
                 <span className="muted small">
-                  {question?.type || "Opinion"}
+                  {question.type}
                 </span>
                 <span className="draft-dot">Bản nháp</span>
-              </div>
+              </div>}
               <h3>{question?.title || "Bắt đầu bài viết đầu tiên"}</h3>
               <p>
                 {current
-                  ? `${current.text.trim().split(/\s+/).filter(Boolean).length} từ · Đã lưu trên trình duyệt`
+                  ? "Đã lưu trên máy chủ"
                   : "Chọn một chủ đề bạn muốn khám phá."}
               </p>
               <Link
                 className="text-link"
-                to={question ? `/write/${question.id}` : "/practice"}
+                to={current ? `/write/${current.id}` : "/practice"}
               >
                 Tiếp tục viết <ArrowRight size={15} />
               </Link>
@@ -138,12 +147,16 @@ export default function Dashboard() {
             action={<Badge tone="neutral">20–40 phút</Badge>}
           />
           <div className="recommend-grid">
-            {state.questions
-              .filter((q) => q.status === "published" && !q.premium)
-              .slice(1, 3)
+            {progress.recommendations.map(r=><div className="card recommendation" key={r.code}>
+              <Badge>{r.code}</Badge><h3>{r.focus}</h3><p>{r.title} · “{r.evidence}”</p>
+              <Link className="text-link" to={r.next?'/practice?question='+r.next.questionId:'/history'}>{r.next?.title || 'Xem lại các bài đã viết'} <ArrowRight size={15}/></Link>
+            </div>)}
+            {!progress.recommendations.length && state.questions
+              .filter((q) => !q.premium)
+              .slice(0, 2)
               .map((q, i) => (
                 <Link
-                  to={`/write/${q.id}`}
+                  to={`/practice?question=${q.questionId}`}
                   className="card recommendation"
                   key={q.id}
                 >
@@ -170,7 +183,7 @@ export default function Dashboard() {
               <div className="small-icon">
                 <Target size={19} />
               </div>
-              <h3>Từng bước đến band {state.target.toFixed(1)}</h3>
+              <h3>Từng bước đến band {progress.targetBand.toFixed(1)}</h3>
             </div>
             <div className="journey-item">
               <span className="step-number">1</span>
@@ -216,8 +229,8 @@ export default function Dashboard() {
         </aside>
       </div>
       <div className="bottom-note">
-        <Clock3 size={14} /> Dữ liệu minh họa · Lần lưu nháp gần nhất:{" "}
-        {current ? <DateLabel date={current.savedAt} /> : "Chưa có"}
+        <Clock3 size={14} /> Lần lưu nháp gần nhất:{" "}
+        {current ? <DateLabel date={current.draft.savedAt} /> : "Chưa có"}
       </div>
     </>
   );

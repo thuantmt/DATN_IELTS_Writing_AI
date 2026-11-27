@@ -1,0 +1,74 @@
+model User {
+  id String @id @default(uuid())
+  email String @unique
+  displayName String
+  passwordHash String
+  role String @default("learner")
+  active Boolean @default(true)
+  createdAt DateTime @default(now())
+  sessions Session[]
+  resets PasswordReset[]
+  permissions TeacherPermission[]
+  actions AccountEvent[] @relation("AccountActor")
+  essays Essay[]
+  assessments AssessmentSession[]
+  preferences LearnerPreference?
+  authoredVersions QuestionVersion[] @relation("QuestionAuthor")
+  reviewedVersions QuestionVersion[] @relation("QuestionReviewer")
+  orders Order[] @relation("OrderBuyer")
+  orderDecisions Order[] @relation("OrderAdmin")
+  enrollments Enrollment[]
+  creditGrants CreditGrant[]
+  teachingGroups CourseGroup[]
+  assignedExercises GroupExercise[]
+  submissions AssignmentSubmission[]
+  reviewRequests ReviewRequest[] @relation("ReviewOwner")
+  assignedReviews ReviewRequest[] @relation("ReviewTeacher")
+  supportTickets SupportTicket[] @relation("TicketReporter")
+  resolvedTickets SupportTicket[] @relation("TicketResolver")
+  reviewEvents ReviewEvent[]
+  aiJobs AiJob[]
+  editorialAssignments EditorialAssignment[] @relation("EditorialAuthor")
+  editorialEvents EditorialEvent[]
+  editorialDelegations EditorialAssignment[] @relation("EditorialAssigner")
+  @@map("users")
+}
+model Session {
+  id String @id @default(uuid())
+  tokenHash String @unique
+  csrfHash String
+  userId String
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  expiresAt DateTime
+  @@index([userId])
+  @@map("sessions")
+}
+model PasswordReset {
+  tokenHash String @id
+  userId String
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  expiresAt DateTime
+  @@index([userId])
+  @@map("password_resets")
+}
+model TeacherPermission {
+  userId String
+  task String
+  author Boolean @default(false)
+  review Boolean @default(false)
+  mark Boolean @default(false)
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  @@id([userId,task])
+  @@map("teacher_permissions")
+}
+model AccountEvent {
+  id String @id @default(uuid())
+  actorId String
+  subjectId String
+  actor User @relation("AccountActor",fields:[actorId],references:[id])
+  reason String
+  action String
+  createdAt DateTime @default(now())
+  @@map("account_events")
+}
+

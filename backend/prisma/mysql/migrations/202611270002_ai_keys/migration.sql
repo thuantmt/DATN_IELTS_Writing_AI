@@ -1,0 +1,2 @@
+ALTER TABLE ai_jobs MODIFY operationKey VARCHAR(220) NOT NULL;
+ALTER TABLE ai_conversations MODIFY contextKey VARCHAR(220) NOT NULL;

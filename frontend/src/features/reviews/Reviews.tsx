@@ -1,51 +1,107 @@
+import { loadRows } from "../courses/service";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Plus, Clock3, FileCheck2 } from "lucide-react";
+import { Clock3, Plus } from "lucide-react";
+import { api } from "../../shared/api/client";
+import { Badge, Empty, Heading, Modal } from "../../shared/components/ui";
+import type { Credit, Review, Version } from "../courses/service";
 import {
-  Heading,
-  Badge,
-  Modal,
-  Empty,
-  DateLabel
-} from "../../shared/components/ui";
-import { useStore } from "../../shared/api/demoStore";
-import { requestReview, activeCourse } from "../../shared/domain/rules";
-import type { Review } from "../../shared/domain/types";
-export const statusLabel = {
-  waiting: "Chờ chấm",
-  marking: "Đang chấm",
-  returned: "Đã trả bài",
-  cancelled: "Đã hủy · Đã hoàn lượt",
-};
-export default function Reviews() {
-  const { state, update, toast } = useStore();
-  const [modal, setModal] = useState(false);
-  const [version, setVersion] = useState("");
-  const [source, setSource] = useState<"single" | "course">("single");
-  const [filter, setFilter] = useState("all");
-  const [view, setView] = useState<Review | null>(null);
-  const available = state.versions.filter(
-    (v) =>
-      !state.reviews.some(
-        (r) => r.versionId === v.id && r.status !== "cancelled",
-      ),
+  creditName,
+  dateTime,
+  effective,
+  post,
+  Result,
+  reviewStatus,
+  State,
+  useAction,
+  useResource,
+} from "../courses/service";
+
+export function Feedback({ review }: { review: Review }) {
+  const f = review.evaluation;
+  return (
+    <>
+      <Badge>{reviewStatus[review.status]}</Badge>
+      <p>
+        {review.assignedTeacher.displayName} · Hạn dự kiến{" "}
+        {dateTime(review.dueAt)}
+      </p>
+      {review.reason && <p>{review.reason}</p>}
+      {f && (
+        <>
+          <h3>Điểm giảng viên</h3>
+          <div className="score-grid">
+            {f.scores.map((score, i) => (
+              <div key={i}>
+                <strong>{score}</strong>
+                <span>
+                  {
+                    [review.task === "Task 1" ? "TA" : "TR", "CC", "LR", "GRA"][
+                      i
+                    ]
+                  }
+                </span>
+              </div>
+            ))}
+          </div>
+          <p>{f.note}</p>
+          <blockquote>{f.evidence}</blockquote>
+          <p>{f.suggestion}</p>
+        </>
+      )}
+      <details>
+        <summary>
+          Xem bản viết đã gửi · V{review.essayVersion.versionNo}
+        </summary>
+        <p>{review.essayVersion.essay.questionVersion.prompt}</p>
+        <p className="essay-text">{review.essayVersion.text}</p>
+      </details>
+    </>
   );
-  const validCourse = activeCourse(state) && !!state.enrollment?.credits;
-  const selected = state.versions.find((v) => v.id === version);
-  const selectedTask = state.questions.find(
-    (q) => q.id === selected?.questionId,
-  )?.task;
-  const canSend =
-    !!version &&
-    (source === "single"
-      ? state.singleCredits > 0
-      : validCourse && selectedTask === "Task 2");
-  function send() {
-    if (!canSend) return;
-    update((s) => requestReview(s, version, source));
-    setModal(false);
-    toast("Đã tạo yêu cầu và trừ 1 lượt trong dữ liệu demo.");
-  }
+}
+function ReviewDetail({ id, close }: { id: string; close: () => void }) {
+  const detail = useResource(() => api<Review>("/review-requests/" + id), [id]);
+  return (
+    <Modal title="Chi tiết yêu cầu chấm" onClose={close}>
+      {detail.data ? (
+        <Feedback review={detail.data} />
+      ) : (
+        <State resource={detail} />
+      )}
+    </Modal>
+  );
+}
+export default function Reviews() {
+  const list = useResource(() =>
+    Promise.all([
+      loadRows<Review>("/review-requests"),
+      loadRows<Credit>("/me/credits"),
+      loadRows<Version>("/me/review-versions"),
+    ]),
+  );
+  const [filter, setFilter] = useState("all"),
+    [view, setView] = useState(""),
+    [key, setKey] = useState(""),
+    [versionId, setVersion] = useState(""),
+    [grant, setGrant] = useState("");
+  const action = useAction();
+  if (!list.data) return <State resource={list} />;
+  const [reviews, credits, versions] = list.data,
+    available = versions.filter(
+      (v) =>
+        !reviews.some(
+          (r) => r.essayVersionId === v.id && r.status !== "cancelled",
+        ),
+    );
+  const version = available.find((v) => v.id === versionId),
+    eligible = credits.filter(
+      (c) =>
+        effective(c) &&
+        c.remaining > 0 &&
+        (!c.task || c.task === version?.task),
+    );
+  const credit = eligible.find((c) => c.id === grant) || eligible[0],
+    filtered = reviews.filter((r) => filter === "all" || r.status === filter);
   return (
     <>
       <Heading
@@ -57,29 +113,31 @@ export default function Reviews() {
             className="button"
             onClick={() => {
               setVersion(available[0]?.id || "");
-              setModal(true);
+              setGrant("");
+              setKey(crypto.randomUUID());
             }}
           >
-            <Plus size={17} />
-            Gửi bài chấm
+            <Plus size={17} /> Gửi bài chấm
           </button>
         }
       />
+      <Result action={action} />
       <div className="review-summary">
-        <div className="card">
-          <strong>{state.singleCredits}</strong>
-          <span>Lượt lẻ còn lại</span>
-        </div>
-        <div className="card">
-          <strong>{activeCourse(state) ? state.enrollment?.credits : 0}</strong>
-          <span>Lượt khóa còn hiệu lực</span>
-        </div>
+        {["single", "course"].map((kind) => (
+          <div className="card" key={kind}>
+            <strong>
+              {credits
+                .filter((c) => effective(c) && c.kind === kind)
+                .reduce((n, c) => n + c.remaining, 0)}
+            </strong>
+            <span>{creditName(kind)} còn hiệu lực</span>
+          </div>
+        ))}
         <div className="card">
           <strong>
             {
-              state.reviews.filter(
-                (r) => r.status === "waiting" || r.status === "marking",
-              ).length
+              reviews.filter((r) => ["waiting", "marking"].includes(r.status))
+                .length
             }
           </strong>
           <span>Bài đang chờ phản hồi</span>
@@ -87,32 +145,28 @@ export default function Reviews() {
       </div>
       <div className="toolbar">
         <div className="tabs">
-          {[
-            ["all", "Tất cả"],
-            ["waiting", "Chờ chấm"],
-            ["marking", "Đang chấm"],
-            ["returned", "Đã trả bài"],
-          ].map(([id, label]) => (
-            <button
-              key={id}
-              className={filter === id ? "selected" : ""}
-              onClick={() => setFilter(id)}
-            >
-              {label}
-            </button>
-          ))}
+          {Object.entries({ all: "Tất cả", ...reviewStatus }).map(
+            ([s, label]) => (
+              <button
+                key={s}
+                className={filter === s ? "selected" : ""}
+                onClick={() => setFilter(s)}
+              >
+                {label}
+              </button>
+            ),
+          )}
         </div>
         <Link className="text-link" to="/courses">
           Mua thêm lượt →
         </Link>
       </div>
-      {!state.reviews.filter((r) => filter === "all" || r.status === filter)
-        .length ? (
+      {!filtered.length ? (
         <Empty
           title="Chưa có bài trong danh sách này"
-          description="Nộp một phiên bản bài viết, sau đó chọn Gửi bài chấm. Một lượt chỉ dùng cho một phiên bản của một Task."
+          description="Nộp một phiên bản bài viết rồi chọn Gửi bài chấm."
           action={
-            <Link className="button secondary" to="/practice">
+            <Link to="/practice" className="button secondary">
               Chọn đề luyện
             </Link>
           }
@@ -130,52 +184,27 @@ export default function Reviews() {
               </tr>
             </thead>
             <tbody>
-              {state.reviews
-                .filter((r) => filter === "all" || r.status === filter)
-                .map((r) => {
-                  const v = state.versions.find((v) => v.id === r.versionId)!;
-                  const q = state.questions.find((q) => q.id === v.questionId)!;
-                  return (
-                    <tr key={r.id}>
-                      <td>
-                        <strong>{q.title}</strong>
-                        <small>
-                          {q.task} · V{v.number} ·{" "}
-                          {state.users.find((u) => u.id === r.teacher)?.name}
-                        </small>
-                      </td>
-                      <td>{r.source === "single" ? "Lượt lẻ" : "Lượt khóa"}</td>
-                      <td>
-                        <Badge
-                          tone={
-                            r.status === "waiting"
-                              ? "gold"
-                              : r.status === "cancelled"
-                                ? "red"
-                                : "green"
-                          }
-                        >
-                          {statusLabel[r.status]}
-                        </Badge>
-                      </td>
-                      <td>
-                        <DateLabel date={r.dueAt} />
-                        {Date.parse(r.dueAt) < Date.now() &&
-                          ["waiting", "marking"].includes(r.status) && (
-                            <small className="danger">Quá hạn dự kiến</small>
-                          )}
-                      </td>
-                      <td>
-                        <button
-                          className="text-link"
-                          onClick={() => setView(r)}
-                        >
-                          Chi tiết
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
+              {filtered.map((r) => (
+                <tr key={r.id}>
+                  <td>
+                    {r.essayVersion.essay.questionVersion.title}
+                    <small>
+                      {r.task} · V{r.essayVersion.versionNo} ·{" "}
+                      {r.assignedTeacher.displayName}
+                    </small>
+                  </td>
+                  <td>{creditName(r.creditGrant.kind)}</td>
+                  <td>
+                    <Badge>{reviewStatus[r.status]}</Badge>
+                  </td>
+                  <td>{dateTime(r.dueAt)}</td>
+                  <td>
+                    <button className="text-link" onClick={() => setView(r.id)}>
+                      Chi tiết
+                    </button>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
@@ -185,40 +214,32 @@ export default function Reviews() {
         Bài gửi trước khi khóa hết hạn vẫn được trả. Điểm giảng viên được lưu
         riêng với điểm AI.
       </div>
-      {modal && (
+      {view && <ReviewDetail id={view} close={() => setView("")} />}
+      {key && (
         <Modal
           title="Gửi một phiên bản cho giảng viên"
-          onClose={() => setModal(false)}
+          onClose={() => setKey("")}
         >
           {!available.length ? (
             <Empty
               title="Chưa có phiên bản để gửi"
-              description="Hãy nộp một bài mới, hoặc tạo bản sửa chưa gửi giảng viên."
-              action={
-                <Link
-                  className="button"
-                  to="/practice"
-                  onClick={() => setModal(false)}
-                >
-                  Luyện viết
-                </Link>
-              }
+              description="Hãy nộp bài hoặc tạo một phiên bản sửa chưa gửi giảng viên."
             />
           ) : (
             <>
               <label className="field">
                 Phiên bản bài viết
                 <select
-                  value={version}
-                  onChange={(e) => setVersion(e.target.value)}
+                  value={versionId}
+                  onChange={(e) => {
+                    setVersion(e.target.value);
+                    setGrant("");
+                    setKey(crypto.randomUUID());
+                  }}
                 >
                   {available.map((v) => (
                     <option key={v.id} value={v.id}>
-                      {
-                        state.questions.find((q) => q.id === v.questionId)
-                          ?.title
-                      }{" "}
-                      · V{v.number}
+                      {v.title} · {v.task} · V{v.versionNo}
                     </option>
                   ))}
                 </select>
@@ -226,89 +247,51 @@ export default function Reviews() {
               <label className="field">
                 Nguồn lượt
                 <select
-                  value={source}
-                  onChange={(e) =>
-                    setSource(e.target.value as "single" | "course")
-                  }
+                  value={credit?.id || ""}
+                  onChange={(e) => {
+                    setGrant(e.target.value);
+                    setKey(crypto.randomUUID());
+                  }}
                 >
-                  <option value="single">
-                    Lượt lẻ · Còn {state.singleCredits}
-                  </option>
-                  <option value="course">
-                    Lượt khóa Task 2 · Còn{" "}
-                    {activeCourse(state) ? state.enrollment?.credits : 0}
-                  </option>
+                  {!eligible.length && (
+                    <option value="">Chưa có lượt phù hợp</option>
+                  )}
+                  {eligible.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {creditName(c.kind)} · Còn {c.remaining}
+                      {c.expiresAt ? " · Hết hạn " + dateTime(c.expiresAt) : ""}
+                    </option>
+                  ))}
                 </select>
               </label>
-              <div className="notice">
-                <FileCheck2 size={19} />
-                <span>
-                  {selectedTask} · V{selected?.number} · Giảng viên Nguyễn Hà
-                  <br />
-                  Dự kiến trả trong 48 giờ. Xác nhận sẽ dùng 1 lượt.
-                </span>
-              </div>
-              {!canSend && (
-                <p className="danger">
-                  Nguồn lượt chưa đủ hoặc không phù hợp với Task / thời hạn
-                  khóa.
-                </p>
-              )}
-              <div className="modal-actions">
-                <button
-                  className="button secondary"
-                  onClick={() => setModal(false)}
-                >
-                  Quay lại
-                </button>
-                <button className="button" disabled={!canSend} onClick={send}>
-                  Xác nhận gửi · 1 lượt
-                </button>
-              </div>
-            </>
-          )}
-        </Modal>
-      )}
-      {view && (
-        <Modal title="Chi tiết yêu cầu chấm" onClose={() => setView(null)}>
-          <Badge>{statusLabel[view.status]}</Badge>
-          <p>
-            Giảng viên: {state.users.find((u) => u.id === view.teacher)?.name} ·
-            Hạn dự kiến: <DateLabel date={view.dueAt} />
-          </p>
-          {view.feedback ? (
-            <>
-              <h3>Điểm giảng viên</h3>
-              <div className="score-grid">
-                {view.feedback.scores.map((n, i) => (
-                  <div key={i}>
-                    <strong>{n}</strong>
-                    <span>{["TA / TR", "CC", "LR", "GRA"][i]}</span>
-                  </div>
-                ))}
-              </div>
-              <p>{view.feedback.note}</p>
-              <blockquote>{view.feedback.evidence}</blockquote>
-              <p>{view.feedback.suggestion}</p>
-              <p className="small muted">
-                Điểm AI của bản này:{" "}
-                {state.versions
-                  .find((v) => v.id === view.versionId)
-                  ?.ai?.scores.join(" / ") || "Chưa có"}
+              <p className="notice">
+                {version?.task} · V{version?.versionNo} · Dự kiến trả trong 48
+                giờ kể từ khi gửi. Xác nhận sẽ dùng một lượt.
               </p>
+              <Result action={action} />
+              <button
+                className="button"
+                disabled={!credit || !version || action.busy}
+                onClick={() =>
+                  action.run(
+                    () =>
+                      post(
+                        "/review-requests",
+                        { essayVersionId: versionId, creditGrantId: credit.id },
+                        key,
+                      ),
+                    () => {
+                      setKey("");
+                      list.reload();
+                    },
+                    "Đã gửi yêu cầu chấm.",
+                  )
+                }
+              >
+                Xác nhận gửi · 1 lượt
+              </button>
             </>
-          ) : (
-            <p>
-              {view.reason ||
-                "Giảng viên sẽ công bố nhận xét tại đây sau khi chấm xong."}
-            </p>
           )}
-          <details>
-            <summary>Xem bản viết đã gửi</summary>
-            <p className="essay-text">
-              {state.versions.find((v) => v.id === view.versionId)?.text}
-            </p>
-          </details>
         </Modal>
       )}
     </>

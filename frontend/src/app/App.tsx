@@ -4,8 +4,6 @@ import {
   Link,
   NavLink,
   Navigate,
-  Route,
-  Routes,
   useLocation,
   useNavigate,
 } from "react-router-dom";
@@ -29,30 +27,12 @@ import {
   Users,
   X,
 } from "lucide-react";
-import Dashboard from "../features/dashboard/Dashboard";
-import { PublicHome, Auth } from "../features/auth/Public";
+import { PublicHome, Auth, PublicHeader } from "../features/auth/Public";
 import Practice from "../features/practice/Practice";
-import Writer from "../features/practice/Writer";
 import Courses from "../features/courses/Courses";
-import Reviews from "../features/reviews/Reviews";
-import {
-  Assessment,
-  Group,
-  History,
-  Progress
-} from "../features/learning/Learning";
-import {
-  AdminOverview,
-  AdminReviews,
-  AdminUsers,
-  Content,
-  Settings,
-  Support,
-  TeacherGroup,
-  TeacherQueue,
-} from "../features/management/Management";
-import { useStore } from "../shared/api/demoStore";
-import type { Role } from "../shared/domain/types";
+import { useSession } from "../shared/api/session";
+import { api } from "../shared/api/client";
+import { afterLogin,canOpen,homeFor } from "./access";
 const menus = {
   learner: [
     {
@@ -101,45 +81,35 @@ const menus = {
 export default function App() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { state } = useStore();
-  const [mobile, setMobile] = useState(false);
-  const role: Role = location.pathname.startsWith("/admin")
-    ? "admin"
-    : location.pathname.startsWith("/teacher")
-      ? "teacher"
-      : "learner";
+  const {user,loading,error,refresh,changed}=useSession();
+  const [mobile,setMobile]=useState(false);
+  const [logoutError,setLogoutError]=useState("");
+  const [loggingOut,setLoggingOut]=useState(false);
+  const path=location.pathname;
+  if(loading || (error && !user)) return <main className="public-main"><p role="status">{error||"Đang kiểm tra phiên đăng nhập…"}</p>{error&&<button className="button secondary" onClick={()=>refresh()}>Thử lại</button>}</main>;
+  if(path==="/welcome" || (!user && path==="/")) return <PublicHome/>;
+  const forms:Record<string,"login"|"register"|"forgot"|"reset"|undefined>={"/login":"login","/register":"register","/forgot-password":"forgot","/reset-password":"reset"};
+  const authKind=forms[path];
+  if(authKind) return user && authKind!=="reset" ? <Navigate to={afterLogin(location.state?.from ?? new URLSearchParams(location.search).get("next"),user.role)} replace/> : <Auth key={authKind} kind={authKind}/>;
+  if(!user && (path==="/practice" || path==="/courses")) return <div className="public-shell"><PublicHeader/><main className="main-content">{path==="/practice"?<Practice/>:<Courses/>}</main></div>;
+  if(!user) return <Navigate to="/login" replace state={{from:path+location.search}}/>;
+  const role=user.role;
+  if(path==="/"&&role!=="learner") return <Navigate to={homeFor(role)} replace/>;
+  const allowed=canOpen(path,role);
+  const initials=user.displayName.trim().split(/\s+/).slice(-2).map(n=>n.charAt(0)).join("").toUpperCase();
+  async function logout(){
+    setLoggingOut(true);setLogoutError("");
+    try{await api("/auth/logout",{method:"POST"});changed();await refresh();navigate("/welcome",{replace:true});}
+    catch(e){setLogoutError((e as Error).message);}finally{setLoggingOut(false);}
+  }
   const flat = menus[role].flatMap((s) => s.items);
   const title =
     flat.find((m) => m[0] === location.pathname)?.[1] || "Không gian viết";
-  const names = {
-    learner: "Minh Anh",
-    teacher: "Nguyễn Hà",
-    admin: "Quản trị viên",
-  };
   const label = {
     learner: "Người học",
     teacher: "Giảng viên",
     admin: "Quản trị viên",
   };
-  if (
-    ["/welcome", "/login", "/register", "/forgot-password"].includes(
-      location.pathname,
-    )
-  )
-    return (
-      <Routes>
-        <Route path="/welcome" element={<PublicHome />} />
-        <Route path="/login" element={<Auth key="login" kind="login" />} />
-        <Route
-          path="/register"
-          element={<Auth key="register" kind="register" />}
-        />
-        <Route
-          path="/forgot-password"
-          element={<Auth key="forgot" kind="forgot" />}
-        />
-      </Routes>
-    );
   return (
     <div className="app-shell">
       {mobile && (
@@ -193,15 +163,6 @@ export default function App() {
                   >
                     <I size={18} />
                     <span>{String(text)}</span>
-                    {href === "/reviews" &&
-                      state.reviews.some((r) => r.status === "returned") && (
-                        <span className="nav-count">
-                          {
-                            state.reviews.filter((r) => r.status === "returned")
-                              .length
-                          }
-                        </span>
-                      )}
                   </NavLink>
                 );
               })}
@@ -235,11 +196,11 @@ export default function App() {
           </Link>
           <div className="sidebar-profile">
             <div className="avatar">
-              {role === "learner" ? "MA" : role === "teacher" ? "NH" : "QT"}
+              {initials}
             </div>
             <div>
-              <strong>{names[role]}</strong>
-              <small>Tài khoản mẫu · {label[role]}</small>
+              <strong>{user.displayName}</strong>
+              <small>{label[role]}</small>
             </div>
           </div>
         </div>
@@ -257,33 +218,10 @@ export default function App() {
             <strong>{String(title)}</strong>
           </div>
           <div className="header-right">
-            <span className="demo-label">
-              <span />
-              Bản giao diện demo
-            </span>
-            <label className="role-switch">
-              <span>Xem vai trò</span>
-              <select
-                aria-label="Xem vai trò"
-                value={role}
-                onChange={(e) => {
-                  navigate(
-                    e.target.value === "learner"
-                      ? "/"
-                      : e.target.value === "teacher"
-                        ? "/teacher"
-                        : "/admin",
-                  );
-                  setMobile(false);
-                }}
-              >
-                <option value="learner">Người học</option>
-                <option value="teacher">Giảng viên</option>
-                <option value="admin">Quản trị viên</option>
-              </select>
-            </label>
+            {logoutError && <span role="alert">{logoutError}</span>}
+            <button className="button secondary" disabled={loggingOut} onClick={logout}>Đăng xuất</button>
             <div className="avatar small-avatar">
-              {role === "learner" ? "MA" : role === "teacher" ? "NH" : "QT"}
+              {initials}
             </div>
           </div>
         </header>
@@ -294,12 +232,13 @@ export default function App() {
               : "main-content"
           }
         >
-          <WorkspaceRoutes />
+          {error && <p className="notice warning" role="alert">{error} <button className="text-link" onClick={()=>refresh()}>Kết nối lại</button></p>}
+          {allowed ? <WorkspaceRoutes key={user.id}/> : <section className="card"><h2>403 · Không có quyền truy cập</h2><Link to={homeFor(role)}>Về tổng quan</Link></section>}
           <footer className="page-footer">
             <Link to="/welcome">Trang giới thiệu ↗</Link>
             <span>
               <ShieldCheck size={13} />
-              Dữ liệu demo lưu trên trình duyệt của bạn
+              WritePath · IELTS Academic Writing
             </span>
           </footer>
         </main>

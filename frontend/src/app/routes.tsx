@@ -1,26 +1,25 @@
 import { Routes, Route, Navigate } from "react-router-dom";
 import Dashboard from "../features/dashboard/Dashboard";
-import { PublicHome, Auth } from "../features/auth/Public";
 import Practice from "../features/practice/Practice";
 import Writer from "../features/practice/Writer";
 import Courses from "../features/courses/Courses";
 import Reviews from "../features/reviews/Reviews";
 import {
   Assessment,
-  Group,
   History,
   Progress
 } from "../features/learning/Learning";
 import {
   AdminOverview,
   AdminReviews,
-  AdminUsers,
-  Content,
   Settings,
   Support,
   TeacherGroup,
   TeacherQueue,
 } from "../features/management/Management";
+import Group from "../features/courses/Group";
+import { AdminUsers } from "../features/management/AdminUsers";
+import { Content } from "../features/management/Content";
 export function WorkspaceRoutes() {
   return (
     <Routes>

@@ -1,0 +1,121 @@
+model Question {
+  supportTickets SupportTicket[]
+  id String @id @default(uuid())
+  versions QuestionVersion[]
+  @@map("questions")
+}
+
+model QuestionVersion {
+  id String @id @default(uuid())
+  questionId String
+  question Question @relation(fields: [questionId], references: [id])
+  versionNo Int
+  title String
+  task String
+  type String
+  topic String
+  skills String[] @default([])
+  prompt String
+  source String
+  rights String?
+  imageUrl String?
+  referenceData Json?
+  premium Boolean @default(false)
+  status String @default("draft")
+  authorId String?
+  author User? @relation("QuestionAuthor", fields: [authorId], references: [id])
+  reviewerId String?
+  reviewer User? @relation("QuestionReviewer", fields: [reviewerId], references: [id])
+  rationale String?
+  createdAt DateTime @default(now())
+  essays Essay[]
+  assignments Assignment[]
+  exercises GroupExercise[]
+  editorialAssignment EditorialAssignment?
+  editorialEvents EditorialEvent[]
+  @@unique([questionId, versionNo])
+  @@index([status, task])
+  @@map("question_versions")
+}
+
+model AssessmentSession {
+  id String @id @default(uuid())
+  learnerId String
+  learner User @relation(fields: [learnerId], references: [id])
+  purpose String
+  startedAt DateTime @default(now())
+  deadline DateTime
+  submittedAt DateTime?
+  essays Essay[]
+  @@index([submittedAt, deadline])
+  @@map("assessment_sessions")
+}
+
+model Essay {
+  id String @id @default(uuid())
+  learnerId String
+  learner User @relation(fields: [learnerId], references: [id])
+  questionVersionId String
+  questionVersion QuestionVersion @relation(fields: [questionVersionId], references: [id])
+  assessmentSessionId String?
+  assessmentSession AssessmentSession? @relation(fields: [assessmentSessionId], references: [id])
+  mode String @default("practice")
+  createdAt DateTime @default(now())
+  draft Draft?
+  versions EssayVersion[]
+  conversations AiConversation[]
+  @@index([learnerId, createdAt])
+  @@unique([assessmentSessionId, questionVersionId])
+  @@map("essays")
+}
+
+model Draft {
+  essayId String @id
+  essay Essay @relation(fields: [essayId], references: [id])
+  text String @default("")
+  outline String @default("")
+  revision Int @default(0)
+  savedAt DateTime @default(now())
+  @@map("drafts")
+}
+
+model EssayVersion {
+  id String @id @default(uuid())
+  essayId String
+  essay Essay @relation(fields: [essayId], references: [id])
+  versionNo Int
+  parentVersionId String?
+  parent EssayVersion? @relation("VersionParent", fields: [parentVersionId], references: [id])
+  revisions EssayVersion[] @relation("VersionParent")
+  draftRevision Int
+  text String
+  createdAt DateTime @default(now())
+  contentHash String
+  reviewRequests ReviewRequest[]
+  submissions AssignmentSubmission[]
+  aiJobs AiJob[]
+  conversations AiConversation[]
+  submissionsKeys VersionSubmissionKey[]
+  @@unique([essayId, versionNo])
+  @@unique([essayId, draftRevision])
+  @@map("essay_versions")
+}
+
+model VersionSubmissionKey {
+  id String @id @default(uuid())
+  learnerId String
+  key String
+  fingerprint String
+  versionId String
+  version EssayVersion @relation(fields: [versionId], references: [id])
+  @@unique([learnerId, key])
+  @@map("version_submission_keys")
+}
+
+model LearnerPreference {
+  learnerId String @id
+  learner User @relation(fields: [learnerId], references: [id])
+  targetBand Float @default(7)
+  feedbackLanguage String @default("vi")
+  @@map("learner_preferences")
+}
