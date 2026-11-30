@@ -16,7 +16,7 @@ export class ProgressService {
   async read(learnerId:string) {
     const [preference,essays,credits,returned]=await Promise.all([
       this.db.learnerPreference.findUnique({where:{learnerId}}),
-      this.db.essay.findMany({where:{learnerId}, orderBy:{createdAt:'desc'},select:{id:true,mode:true,assessmentSessionId:true,assessmentSession:{select:{purpose:true}},questionVersion:{select:{questionId:true,title:true,task:true}},
+      this.db.essay.findMany({where:{learnerId}, orderBy:{createdAt:'desc'},select:{id:true,mode:true,assessmentSessionId:true,assessmentSession:{select:{purpose:true,startedAt:true}},questionVersion:{select:{questionId:true,title:true,task:true}},
         versions:{orderBy:{versionNo:'desc'},select:{versionNo:true,createdAt:true,
           aiJobs:{where:{kind:'evaluation'},orderBy:{createdAt:'desc'},select:{scoring:true,explanation:true}},
           reviewRequests:{where:{status:'returned'},select:{evaluation:{select:{scores:true}}}}}}}}),
@@ -25,7 +25,9 @@ export class ProgressService {
     ]);
     const occurrences=new Map<string,Map<string,{title:string;evidence:string;suggestion:string;task:string}>>();
     const points:Array<{id:string;questionId:string;title:string;mode:string;task:string;source:string;scores:number[];createdAt:Date}>=[];
-    const exams=new Map<string,Map<string,number>>();
+    type TaskResult = {title:string; band:number};
+    type Exam = {startedAt:Date; purpose:string; task1?:TaskResult; task2?:TaskResult};
+    const exams=new Map<string,Exam>();
     for (const essay of essays) {
       const v=essay.versions[0];
       if (!v) continue;
@@ -37,10 +39,11 @@ export class ProgressService {
         const scores=[q.task==='Task 1'?'TA':'TR','CC','LR','GRA'].map(c=>data.criteria?.find(x=>x.criterion===c)?.score);
         if (scores.every((n):n is number=>typeof n==='number' && Number.isFinite(n))) {
           points.push({...context,source:'AI',scores});
-          if (essay.assessmentSessionId && essay.assessmentSession?.purpose!=='weekly') {
-            const bands=exams.get(essay.assessmentSessionId) ?? new Map<string,number>();
-            bands.set(q.task,scores.reduce((a,b)=>a+b,0)/4);
-            exams.set(essay.assessmentSessionId,bands);
+          const session = essay.assessmentSession;
+          if (essay.assessmentSessionId && session && session.purpose !== 'weekly') {
+            const exam: Exam = exams.get(essay.assessmentSessionId) ?? {...session};
+            exam[q.task === 'Task 1' ? 'task1' : 'task2'] = {title:q.title, band:scores.reduce((a,b)=>a+b,0)/4};
+            exams.set(essay.assessmentSessionId,exam);
           }
         }
         const explanation=scored.explanation as unknown as Explanation|null;
@@ -71,8 +74,10 @@ export class ProgressService {
       questionCount:new Set(essays.filter(e=>e.versions.length).map(e=>e.questionVersion.questionId)).size,
       assessmentCount:new Set(essays.filter(e=>e.assessmentSessionId && e.assessmentSession?.purpose!=='weekly' && e.versions.length).map(e=>e.assessmentSessionId)).size,
       versionCount:essays.reduce((n,e)=>n+e.versions.length,0), returned, points,
-      examBands:[...exams].flatMap(([sessionId,tasks])=>tasks.has('Task 1')&&tasks.has('Task 2')?[{sessionId,
-        estimatedBand: Math.round(2*(tasks.get('Task 1')!+2*tasks.get('Task 2')!)/3)/2}]:[]),
+      examBands:[...exams].flatMap(([sessionId,{startedAt,purpose,task1,task2}]) =>
+        task1 && task2 ? [{sessionId, startedAt, purpose, task1Title:task1.title, task2Title:task2.title,
+          estimatedBand:Math.round(2*(task1.band+2*task2.band)/3)/2}] : []
+      ).sort((a,b)=>b.startedAt.getTime()-a.startedAt.getTime()),
       singleCredits:credits.filter(c=>c.kind==='single').reduce((n,c)=>n+c.remaining,0),
       courseCredits:credits.filter(c=>c.kind==='course').reduce((n,c)=>n+c.remaining,0),
       repeatedIssues,recommendations,

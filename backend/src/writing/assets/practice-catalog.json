@@ -1,0 +1,543 @@
+[
+  {
+    "id": "wp-library-loans",
+    "title": "Library loans by format",
+    "task": "Task 1",
+    "topic": "Giáo dục",
+    "type": "Line graph",
+    "skills": [
+      "TA",
+      "LR"
+    ],
+    "prompt": "The graph shows annual print and digital loans at a town library between 2010 and 2025. Summarise the information by selecting and reporting the main features, and make comparisons where relevant. Write at least 150 words.",
+    "figure": {
+      "heading": "Annual loans by format",
+      "unit": "thousand loans",
+      "labels": [
+        "2010",
+        "2015",
+        "2020",
+        "2025"
+      ],
+      "data": {
+        "Print": [
+          80,
+          75,
+          60,
+          55
+        ],
+        "Digital": [
+          10,
+          25,
+          48,
+          70
+        ]
+      }
+    }
+  },
+  {
+    "id": "wp-pool-visits",
+    "title": "Season tickets at two pools",
+    "task": "Task 1",
+    "topic": "Sức khỏe",
+    "type": "Line graph",
+    "skills": [
+      "TA",
+      "GRA"
+    ],
+    "prompt": "The graph compares season ticket sales at two swimming pools in four years from 2018 to 2024. Summarise the information by selecting and reporting the main features, and make comparisons where relevant. Write at least 150 words.",
+    "figure": {
+      "heading": "Season tickets sold",
+      "unit": "tickets",
+      "labels": [
+        "2018",
+        "2020",
+        "2022",
+        "2024"
+      ],
+      "data": {
+        "East Pool": [
+          180,
+          150,
+          215,
+          260
+        ],
+        "West Pool": [
+          240,
+          200,
+          195,
+          210
+        ]
+      }
+    }
+  },
+  {
+    "id": "wp-food-waste",
+    "title": "Food waste in school kitchens",
+    "task": "Task 1",
+    "topic": "Môi trường",
+    "type": "Bar chart",
+    "skills": [
+      "TA",
+      "LR"
+    ],
+    "prompt": "The chart compares the weight of food discarded daily at three schools before and after a kitchen trial. Summarise the information by selecting and reporting the main features, and make comparisons where relevant. Write at least 150 words.",
+    "figure": {
+      "heading": "Food discarded per school day",
+      "unit": "kg",
+      "labels": [
+        "North",
+        "South",
+        "West"
+      ],
+      "data": {
+        "Before trial": [
+          25,
+          18,
+          30
+        ],
+        "After trial": [
+          15,
+          12,
+          16
+        ]
+      }
+    }
+  },
+  {
+    "id": "wp-clinic-visits",
+    "title": "Booking a clinic appointment",
+    "task": "Task 1",
+    "topic": "Sức khỏe",
+    "type": "Bar chart",
+    "skills": [
+      "TA",
+      "GRA"
+    ],
+    "prompt": "The chart shows how patients booked appointments at a clinic in 2015 and 2025. Summarise the information by selecting and reporting the main features, and make comparisons where relevant. Write at least 150 words.",
+    "figure": {
+      "heading": "How patients booked a visit",
+      "unit": "% of bookings",
+      "labels": [
+        "Phone",
+        "Online",
+        "In person"
+      ],
+      "data": {
+        "2015": [
+          60,
+          15,
+          25
+        ],
+        "2025": [
+          30,
+          55,
+          15
+        ]
+      }
+    }
+  },
+  {
+    "id": "wp-festival-funds",
+    "title": "Funding a local arts festival",
+    "task": "Task 1",
+    "topic": "Xã hội",
+    "type": "Pie chart",
+    "skills": [
+      "TA",
+      "CC"
+    ],
+    "prompt": "The chart shows the sources of income for a local arts festival in 2024. Summarise the information by selecting and reporting the main features, and make comparisons where relevant. Write at least 150 words.",
+    "figure": {
+      "heading": "Festival income by source",
+      "unit": "% of income",
+      "labels": [
+        "Tickets",
+        "Council",
+        "Sponsors",
+        "Other"
+      ],
+      "data": {
+        "2024": [
+          45,
+          30,
+          20,
+          5
+        ]
+      }
+    }
+  },
+  {
+    "id": "wp-home-water",
+    "title": "Water use in an apartment building",
+    "task": "Task 1",
+    "topic": "Môi trường",
+    "type": "Pie chart",
+    "skills": [
+      "TA",
+      "LR"
+    ],
+    "prompt": "The chart shows how water was used in one apartment building in 2023. Summarise the information by selecting and reporting the main features, and make comparisons where relevant. Write at least 150 words.",
+    "figure": {
+      "heading": "Household water use",
+      "unit": "% of total",
+      "labels": [
+        "Showers",
+        "Laundry",
+        "Kitchen",
+        "Other"
+      ],
+      "data": {
+        "2023": [
+          40,
+          25,
+          20,
+          15
+        ]
+      }
+    }
+  },
+  {
+    "id": "wp-rail-services",
+    "title": "Regional train services",
+    "task": "Task 1",
+    "topic": "Giao thông",
+    "type": "Table",
+    "skills": [
+      "TA",
+      "CC"
+    ],
+    "prompt": "The table compares weekday departures and punctuality on four regional train routes. Summarise the information by selecting and reporting the main features, and make comparisons where relevant. Write at least 150 words.",
+    "figure": {
+      "heading": "Weekday rail services",
+      "unit": "",
+      "labels": [
+        "Route",
+        "Departures",
+        "On time (%)"
+      ],
+      "data": [
+        [
+          "Coast",
+          "24",
+          "92"
+        ],
+        [
+          "Valley",
+          "36",
+          "80"
+        ],
+        [
+          "Forest",
+          "18",
+          "96"
+        ],
+        [
+          "Lake",
+          "30",
+          "88"
+        ]
+      ]
+    }
+  },
+  {
+    "id": "wp-museum-hours",
+    "title": "Evening openings at three museums",
+    "task": "Task 1",
+    "topic": "Xã hội",
+    "type": "Table",
+    "skills": [
+      "TA",
+      "GRA"
+    ],
+    "prompt": "The table shows monthly evening visits to three museums in 2020 and 2025. Summarise the information by selecting and reporting the main features, and make comparisons where relevant. Write at least 150 words.",
+    "figure": {
+      "heading": "Evening museum visits",
+      "unit": "visits per month",
+      "labels": [
+        "Museum",
+        "2020",
+        "2025"
+      ],
+      "data": [
+        [
+          "Art",
+          "820",
+          "1,340"
+        ],
+        [
+          "History",
+          "640",
+          "720"
+        ],
+        [
+          "Science",
+          "510",
+          "1,260"
+        ]
+      ]
+    }
+  },
+  {
+    "id": "wp-station-square",
+    "title": "The redevelopment of Station Square",
+    "task": "Task 1",
+    "topic": "Giao thông",
+    "type": "Map",
+    "skills": [
+      "TA",
+      "CC"
+    ],
+    "prompt": "The plans show how Station Square changed between 2000 and 2025. Summarise the information by selecting and reporting the main features, and make comparisons where relevant. Write at least 150 words.",
+    "figure": {
+      "heading": "Station Square",
+      "unit": "",
+      "labels": [
+        "2000",
+        "2025"
+      ],
+      "data": [
+        [
+          "Car park",
+          "Bus stop",
+          "Shops",
+          "Taxi rank"
+        ],
+        [
+          "Cycle hub",
+          "Bus stop",
+          "Shops",
+          "Gardens"
+        ]
+      ]
+    }
+  },
+  {
+    "id": "wp-college-site",
+    "title": "Changes to a college campus",
+    "task": "Task 1",
+    "topic": "Giáo dục",
+    "type": "Map",
+    "skills": [
+      "TA",
+      "LR"
+    ],
+    "prompt": "The plans compare the layout of a college campus in 2005 and 2025. Summarise the information by selecting and reporting the main features, and make comparisons where relevant. Write at least 150 words.",
+    "figure": {
+      "heading": "College campus",
+      "unit": "",
+      "labels": [
+        "2005",
+        "2025"
+      ],
+      "data": [
+        [
+          "Library",
+          "Lawn",
+          "Car park",
+          "Classrooms"
+        ],
+        [
+          "Library",
+          "Arts hall",
+          "Sports court",
+          "Classrooms"
+        ]
+      ]
+    }
+  },
+  {
+    "id": "wp-paper-cycle",
+    "title": "Making paper from used notebooks",
+    "task": "Task 1",
+    "topic": "Môi trường",
+    "type": "Process",
+    "skills": [
+      "TA",
+      "CC"
+    ],
+    "prompt": "The diagram shows how used notebooks are turned into new sheets of paper. Summarise the information by selecting and reporting the main features, and make comparisons where relevant. Write at least 150 words.",
+    "figure": {
+      "heading": "Recycled notebook paper",
+      "unit": "",
+      "labels": [],
+      "data": [
+        "Collect used notebooks",
+        "Remove covers and wire",
+        "Shred paper",
+        "Mix with water",
+        "Press pulp into sheets",
+        "Dry and cut sheets"
+      ]
+    }
+  },
+  {
+    "id": "wp-rainwater",
+    "title": "Collecting rainwater for a school garden",
+    "task": "Task 1",
+    "topic": "Môi trường",
+    "type": "Process",
+    "skills": [
+      "TA",
+      "GRA"
+    ],
+    "prompt": "The diagram shows how rainwater from a school roof is collected and used in the garden. Summarise the information by selecting and reporting the main features, and make comparisons where relevant. Write at least 150 words.",
+    "figure": {
+      "heading": "From roof to garden",
+      "unit": "",
+      "labels": [],
+      "data": [
+        "Rain lands on roof",
+        "Gutters collect runoff",
+        "Screen removes leaves",
+        "Tank stores water",
+        "Pump supplies hose",
+        "Garden beds are watered"
+      ]
+    }
+  },
+  {
+    "id": "wp-school-kitchen",
+    "title": "Cooking lessons at school",
+    "task": "Task 2",
+    "topic": "Giáo dục",
+    "type": "Opinion",
+    "skills": [
+      "TR",
+      "CC"
+    ],
+    "prompt": "All secondary school students should learn to prepare a few healthy meals before they leave school. To what extent do you agree or disagree? Give reasons for your answer and include relevant examples. Write at least 250 words."
+  },
+  {
+    "id": "wp-repair-workshops",
+    "title": "Repair or replace?",
+    "task": "Task 2",
+    "topic": "Môi trường",
+    "type": "Discussion",
+    "skills": [
+      "TR",
+      "LR"
+    ],
+    "prompt": "Some people think local councils should fund repair workshops for household items. Others believe the money is better spent on recycling services. Discuss both views and give your own opinion. Give reasons for your answer and include relevant examples. Write at least 250 words."
+  },
+  {
+    "id": "wp-rotating-jobs",
+    "title": "Changing roles within a company",
+    "task": "Task 2",
+    "topic": "Công việc",
+    "type": "Advantages / Disadvantages",
+    "skills": [
+      "TR",
+      "LR"
+    ],
+    "prompt": "Some companies move new employees between departments during their first year. Do the advantages of this practice outweigh the disadvantages? Give reasons for your answer and include relevant examples. Write at least 250 words."
+  },
+  {
+    "id": "wp-night-shifts",
+    "title": "Health and night shifts",
+    "task": "Task 2",
+    "topic": "Sức khỏe",
+    "type": "Problem / Solution",
+    "skills": [
+      "TR",
+      "CC"
+    ],
+    "prompt": "Many people who work regular night shifts find it difficult to maintain healthy routines. What problems can this cause, and how could employers address them? Give reasons for your answer and include relevant examples. Write at least 250 words."
+  },
+  {
+    "id": "wp-public-wifi",
+    "title": "Free internet in public buildings",
+    "task": "Task 2",
+    "topic": "Công nghệ",
+    "type": "Two-part question",
+    "skills": [
+      "TR",
+      "GRA"
+    ],
+    "prompt": "More towns are offering free internet access in public buildings. Why are they doing this, and which residents are likely to benefit most? Give reasons for your answer and include relevant examples. Write at least 250 words."
+  },
+  {
+    "id": "wp-street-markets",
+    "title": "Space for street markets",
+    "task": "Task 2",
+    "topic": "Đời sống đô thị",
+    "type": "Opinion",
+    "skills": [
+      "TR",
+      "LR"
+    ],
+    "prompt": "City centres should reserve some streets for outdoor markets at weekends, even if this limits parking. To what extent do you agree or disagree? Give reasons for your answer and include relevant examples. Write at least 250 words."
+  },
+  {
+    "id": "wp-group-grades",
+    "title": "Group projects and individual marks",
+    "task": "Task 2",
+    "topic": "Giáo dục",
+    "type": "Discussion",
+    "skills": [
+      "TR",
+      "CC"
+    ],
+    "prompt": "Some teachers give everyone in a project group the same mark. Others assess each student's contribution separately. Discuss both approaches and give your own opinion. Give reasons for your answer and include relevant examples. Write at least 250 words."
+  },
+  {
+    "id": "wp-digital-tickets",
+    "title": "Tickets on a phone",
+    "task": "Task 2",
+    "topic": "Công nghệ",
+    "type": "Advantages / Disadvantages",
+    "skills": [
+      "TR",
+      "GRA"
+    ],
+    "prompt": "Some transport operators are replacing paper tickets with tickets that passengers must display on a phone. Do the benefits for passengers outweigh the drawbacks? Give reasons for your answer and include relevant examples. Write at least 250 words."
+  },
+  {
+    "id": "wp-urban-noise",
+    "title": "Quieter neighbourhoods",
+    "task": "Task 2",
+    "topic": "Đời sống đô thị",
+    "type": "Problem / Solution",
+    "skills": [
+      "TR",
+      "LR"
+    ],
+    "prompt": "People living near busy shopping streets often experience noise late at night. What are the main causes, and what could local authorities do to reduce it? Give reasons for your answer and include relevant examples. Write at least 250 words."
+  },
+  {
+    "id": "wp-walking-groups",
+    "title": "Community walking groups",
+    "task": "Task 2",
+    "topic": "Sức khỏe",
+    "type": "Two-part question",
+    "skills": [
+      "TR",
+      "CC"
+    ],
+    "prompt": "In some neighbourhoods, residents organise regular walks together. Why might people choose a group walk over exercising alone, and how could organisers attract beginners? Give reasons for your answer and include relevant examples. Write at least 250 words."
+  },
+  {
+    "id": "wp-training-leave",
+    "title": "Paid time for training",
+    "task": "Task 2",
+    "topic": "Công việc",
+    "type": "Opinion",
+    "skills": [
+      "TR",
+      "GRA"
+    ],
+    "prompt": "Employers should allow staff to use a small part of their paid working week to learn new skills of their choice. To what extent do you agree or disagree? Give reasons for your answer and include relevant examples. Write at least 250 words."
+  },
+  {
+    "id": "wp-refill-shops",
+    "title": "Selling food without packaging",
+    "task": "Task 2",
+    "topic": "Môi trường",
+    "type": "Discussion",
+    "skills": [
+      "TR",
+      "CC"
+    ],
+    "prompt": "Some shoppers would like supermarkets to sell more food from refill stations. Others prefer goods sold in sealed packages. Discuss both views and give your own opinion. Give reasons for your answer and include relevant examples. Write at least 250 words."
+  }
+]

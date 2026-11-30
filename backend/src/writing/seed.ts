@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
+
+type PracticeQuestion = {
+  id: string; task: string; title: string; type: string; topic: string;
+  skills: string[]; prompt: string; figure?: Prisma.InputJsonObject;
+};
 
 // Stable curriculum IDs let weekly assignments pin a published version.
 // An existing version is never overwritten when the catalog is initialized again.
@@ -21,14 +26,21 @@ export async function seedWriting(db: PrismaClient) {
     { id: 'q6', skills: ['TA', 'GRA'], title: 'The changing commute', topic: 'Giao thông', type: 'Bar chart', prompt: 'The chart shows average travel time to work in three towns in 2005, 2010 and 2015. Summarise the main features, and make comparisons where relevant.' },
     { id: 'q7', skills: ['TR', 'CC'], title: 'Protecting our green spaces', topic: 'Môi trường', type: 'Problem / Solution', prompt: 'Many cities are losing their green spaces. What problems does this cause and what solutions can you suggest?' },
   ];
-  for (const {id, ...question} of questions) {
-    const graph = id === 'q2' || id === 'q6' ? charts[id] : undefined;
+  const additional: PracticeQuestion[] = JSON.parse(readFileSync(
+    resolve(process.cwd(), 'src/writing/assets/practice-catalog.json'), 'utf8'));
+  const curriculum: PracticeQuestion[] = [
+    ...questions.map(q => ({...q, task: q.id in charts ? 'Task 1' : 'Task 2'})),
+    ...additional,
+  ];
+  for (const {id, figure, ...question} of curriculum) {
+    const graph = figure ? {imageUrl: chart(id + '.png'), referenceData: figure}
+      : id === 'q2' || id === 'q6' ? charts[id] : undefined;
     await db.question.upsert({
       where: {id}, update: {},
       create: { id, versions: {create: {
-        ...question, id: id + '-v1', versionNo: 1, task: graph ? 'Task 1' : 'Task 2',
+        ...question, id: id + '-v1', versionNo: 1,
         status: 'published', premium: ['q4', 'q5'].includes(id),
-        source: graph ? 'WritePath · Biểu đồ và số liệu giả định tự biên soạn để luyện viết.' : 'WritePath · Đề luyện viết tự biên soạn.',
+        source: graph ? 'WritePath · Hình và dữ liệu tự biên soạn để luyện viết.' : 'WritePath · Đề luyện viết tự biên soạn.',
         rights: 'Học liệu tự biên soạn cho WritePath.',
         ...(graph || {}),
       }}},

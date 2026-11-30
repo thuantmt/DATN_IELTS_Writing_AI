@@ -1,6 +1,6 @@
 import { loadRows } from "./service";
-import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../../shared/api/client";
 import { Badge, Empty, Heading, Modal } from "../../shared/components/ui";
 import type { Enrollment, GroupInfo, Person, Version } from "./service";
@@ -96,6 +96,11 @@ export function GroupView({
     [selected, setSelected] = useState("");
   const action = useAction();
   const navigate = useNavigate();
+  const [query] = useSearchParams();
+  const assignmentId = query.get("assignment");
+  useEffect(() => {
+    if (resource.data && assignmentId) document.getElementById("week-"+assignmentId)?.focus();
+  }, [resource.data, assignmentId]);
   if (!resource.data) return <State resource={resource} />;
   const [data, versions] = resource.data;
   const { group, enrollment, members, assignments } = data;
@@ -135,7 +140,7 @@ export function GroupView({
             (!w.opensAt || Date.parse(w.opensAt) <= Date.now()) &&
             (!w.dueAt || Date.now() < Date.parse(w.dueAt));
           return (
-            <div className="card assignment" key={w.id}>
+            <div className="card assignment" key={w.id} id={"week-"+w.id} tabIndex={-1}>
               <span className="assignment-index">0{w.week}</span>
               <div className="grow">
                 <h3>{w.title}</h3>

@@ -19,7 +19,7 @@ export function History(){
   const [view,setView]=useState<{essay:Attempt;versionId:string}|null>(null);
   if(!attempts)return <LoadState {...loading}/>;
   return <>
-    <Heading eyebrow="NHẬT KÝ VIẾT" title="Mỗi phiên bản là một bước tiến." description="Bản nháp có thể sửa. Bản đã nộp được giữ nguyên để bạn nhìn lại."/>
+    <Heading eyebrow="NHẬT KÝ VIẾT" title="Bản nháp và bài đã nộp" description="Bản nháp có thể sửa. Bản đã nộp được giữ nguyên để bạn nhìn lại."/>
     <SectionTitle title="Các lần làm bài"/>
     {!attempts.length && <Empty title="Chưa có bài viết" description="Chọn đề trong kho đề để bắt đầu." action={<Link className="button" to="/practice">Mở kho đề</Link>}/>}
     <div className="history-drafts">{attempts.map(e=><Link className="card draft-card" key={e.id} to={'/write/'+e.id}>
@@ -62,9 +62,11 @@ export function Assessment(){
   async function start(){
     setBusy(true);setError('');
     try{const session=await api<TestSession>('/assessment-sessions',{method:'POST',body:{purpose,tasks:tasks==='both'?['Task 1','Task 2']:[tasks]}});
-      navigate('/write/'+session.essays[0].id);}catch(e){setError(errorMessage(e));setBusy(false);}
+      const first=session.essays.find(e=>e.questionVersion.task===(tasks==='both'?'Task 1':tasks));
+      if(!first)throw new Error('Không tìm thấy phần thi đã chọn trong phiên.');
+      navigate('/write/'+first.id);}catch(e){setError(errorMessage(e));setBusy(false);}
   }
-  return <><Heading eyebrow="ĐÁNH GIÁ ĐỘC LẬP" title="Biết mình đang ở đâu, để biết bước tiếp theo." description="Làm bài không có trợ giúp AI. Nhận phản hồi sau khi hoàn thành."/>
+  return <><Heading eyebrow="ĐÁNH GIÁ ĐỘC LẬP" title="Kiểm tra trình độ viết" description="Làm bài không có trợ giúp AI. Nhận phản hồi sau khi hoàn thành."/>
     <div className="assessment-hero"><span className="big-round"><Target size={36}/></span><h2>Hồ sơ kiểm tra của bạn</h2>
       <p>Task 1 và Task 2 dùng chung 60 phút. Bạn có thể chuyển giữa hai phần. Khi hết giờ, máy chủ chốt bản đã lưu.</p></div>
     <div className="card"><label className="field">Loại kiểm tra<select value={purpose} onChange={e=>setPurpose(e.target.value)}><option value="entry">Đầu vào</option><option value="periodic">Định kỳ trên đề mới</option></select></label>
@@ -94,7 +96,7 @@ function ProgressBody({data}:{data:ProgressData}){
     try{await api('/me/preferences',{method:'PATCH',body:{targetBand:target,feedbackLanguage:language}});setStatus('Đã lưu mục tiêu và ngôn ngữ.');}
     catch(e){setStatus(errorMessage(e));}finally{setBusy(false);}
   }
-  return <><Heading eyebrow="TIẾN ĐỘ CÁ NHÂN" title="Nhìn lại để đi xa hơn." description="Theo dõi từng Task, tách bài kiểm tra độc lập khỏi bài tự luyện."/>
+  return <><Heading eyebrow="TIẾN ĐỘ CÁ NHÂN" title="Tiến độ luyện viết" description="Theo dõi từng Task, tách bài kiểm tra độc lập khỏi bài tự luyện."/>
     <div className="two-columns"><div className="card target-card"><Target size={26}/><h2>Đích đến của bạn</h2>
       <label className="field">Band mục tiêu<select value={target} onChange={e=>setTarget(Number(e.target.value))}>
       {Array.from({length:19},(_,n)=>n/2).map(n=><option key={n} value={n}>{n.toFixed(1)}</option>)}</select></label>
@@ -105,9 +107,19 @@ function ProgressBody({data}:{data:ProgressData}){
       <select aria-label="Task" value={task} onChange={e=>setTask(e.target.value)}><option>Task 1</option><option>Task 2</option></select>
       <select aria-label="Chế độ" value={mode} onChange={e=>setMode(e.target.value)}><option value="test">Kiểm tra độc lập</option><option value="practice">Tự luyện</option><option value="weekly">Kiểm tra tuần</option></select>
       <select aria-label="Nguồn điểm" value={source} onChange={e=>setSource(e.target.value)}><option>AI</option><option>Giảng viên</option></select></div>
-      {!points.length?<p>Chưa có kết quả phù hợp.</p>:<table><thead><tr><th>Bài</th>{[task==='Task 1'?'TA':'TR','CC','LR','GRA'].map(c=><th key={c}>{c}</th>)}</tr></thead><tbody>{points.map((p,i)=><tr key={p.id+i}><td>{p.title} · <DateLabel date={p.createdAt}/></td>{p.scores.map((s,j)=><td key={j}>{s.toFixed(1)}</td>)}</tr>)}</tbody></table>}
+      {!points.length?<p>Chưa có kết quả phù hợp.</p>:<div className="table-scroll"><table><thead><tr><th>Bài</th>{[task==='Task 1'?'TA':'TR','CC','LR','GRA'].map(c=><th key={c}>{c}</th>)}</tr></thead><tbody>{points.map((p,i)=><tr key={p.id+i}><td>{p.title} · <DateLabel date={p.createdAt}/></td>{p.scores.map((s,j)=><td key={j}>{s.toFixed(1)}</td>)}</tr>)}</tbody></table></div>}
       <small>{source==='AI'?'Band AI ước lượng':'Điểm giảng viên đã công bố'}</small></div>
-    <SectionTitle title="Band Writing của phiên đủ hai Task"/>{data.examBands.length?data.examBands.map(b=><p key={b.sessionId}>Phiên {b.sessionId.slice(0,8)} · Band AI ước lượng {b.estimatedBand.toFixed(1)}</p>):<p>Chưa có phiên được đánh giá đủ hai Task.</p>}
+    <SectionTitle title="Band Writing của phiên đủ hai Task"/>
+    <div className="exam-results">{data.examBands.length ? data.examBands.map(exam =>
+      <article className="card exam-result" key={exam.sessionId}>
+        <div>
+          <h3>{exam.purpose === 'entry' ? 'Kiểm tra đầu vào' : 'Kiểm tra định kỳ'} · <DateLabel date={exam.startedAt}/></h3>
+          <p><strong>Task 1</strong> · {exam.task1Title}</p>
+          <p><strong>Task 2</strong> · {exam.task2Title}</p>
+        </div>
+        <div className="exam-band">Band Writing ước lượng (AI)<strong>{exam.estimatedBand.toFixed(1)}</strong></div>
+      </article>
+    ) : <p className="card">Chưa có phiên được đánh giá đủ hai Task.</p>}</div>
     <SectionTitle title="Lỗi lặp trên các đề khác nhau"/>{!data.repeatedIssues.length?<p>Chưa đủ dẫn chứng trên ít nhất hai đề khác nhau.</p>:data.repeatedIssues.map(issue=><div className="card" key={issue.code}><h3>{issue.code}</h3>{issue.examples.map(e=><p key={e.title}>{e.title} · “{e.evidence}”</p>)}</div>)}
   </>;
 }

@@ -3,6 +3,43 @@ const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const { startServer, registerLearner, api } = require("./harness.cjs");
 
+test("Simulated payments capture prices and issue each purchase once", async t => {
+  const {url, db} = await startServer(t);
+  const actor = await registerLearner(url);
+  const products = (await api(url, "/products")).data;
+  const single = products.find(p => p.kind === "single");
+  const course = products.find(p => p.kind === "course");
+  const buy = (product, paymentMethodId, key, amountVnd = product.priceVnd) =>
+    api(url, "/orders", {actor, method: "POST", key, body: {productId: product.id, paymentMethodId, amountVnd, contactName: "Nguyễn Minh", contactEmail: "minh@example.test"}});
+  const key = randomUUID();
+  assert.equal((await buy(single, "unknown", key)).status, 400);
+  assert.equal((await buy(single, "demo_bank", key, 1)).status, 409);
+  const pair = await Promise.all([buy(single, "demo_bank", key), buy(single, "demo_bank", key)]);
+  assert.deepEqual(pair.map(r => r.status), [201, 201]);
+  assert.equal(pair[0].data.id, pair[1].data.id);
+  const receiptPath = "/orders/" + pair[0].data.id;
+  const receipt = (await api(url, receiptPath, {actor})).data;
+  assert.equal(receipt.contactName, "Nguyễn Minh");
+  assert.equal(receipt.contactEmail, "minh@example.test");
+  assert.equal(receipt.paymentMethod.label, "Chuyển khoản ngân hàng");
+  const outsider = await registerLearner(url);
+  assert.equal((await api(url, receiptPath, {actor: outsider})).status, 404);
+  assert.equal(pair[0].data.amountVnd, 50000);
+  assert.equal((await buy(single, "demo_momo", key)).status, 409);
+  assert.equal((await buy(single, "demo_momo", randomUUID())).status, 201);
+  const enrolled = await buy(course, "demo_momo", randomUUID());
+  assert.equal(enrolled.data.amountVnd, 499000);
+  assert.equal(enrolled.data.status, "confirmed");
+  assert.equal((await buy(course, "demo_bank", randomUUID())).status, 409);
+  const grants = await db.creditGrant.findMany({where: {learnerId: actor.id}});
+  assert.deepEqual(grants.map(g => [g.kind, g.remaining]).sort(), [["course", 2], ["single", 1], ["single", 1]]);
+  assert.equal(await db.enrollment.count({where: {learnerId: actor.id}}), 1);
+  const profile=(await api(url,"/me/profile",{actor})).data;
+  assert.equal(profile.singleCredits,2);
+  assert.equal(profile.courseCredits,2);
+  assert.equal(profile.enrollments[0].group.courseTitle,"Writing Foundation");
+});
+
 test("Manual orders, concurrent debit and refund, weekly receipts and publication after expiry", async (t) => {
   const { url, db } = await startServer(t);
   const learner = await registerLearner(url),
@@ -101,6 +138,7 @@ test("Manual orders, concurrent debit and refund, weekly receipts and publicatio
   const orderFor = (p) =>
     ok(learner, "/orders", { productId: p.id }, { key: randomUUID() });
   const singleOrder = await orderFor(single);
+  assert.ok((await ok(admin,"/notifications")).rows.some(row=>row.notification.target==="/admin?order="+singleOrder.id));
   assert.equal(
     (await request(learner, decision(singleOrder.id), confirm)).status,
     403,
@@ -186,6 +224,34 @@ test("Manual orders, concurrent debit and refund, weekly receipts and publicatio
   );
   await ok(admin, decision(order.id), confirm);
   const [enrollment] = await ok(learner, "/me/enrollments");
+  const peer = await registerLearner(url);
+  const peerOrder = await ok(peer,"/orders",{productId:course.id},{key:randomUUID()});
+  await ok(admin,decision(peerOrder.id),confirm);
+  const audience = {scope:"group",ids:[course.groupId]};
+  const preview = await ok(teacher,"/notifications/preview",audience);
+  assert.ok(preview.count >= 2);
+  const teacherAudience={scope:"user",ids:[teacher.id]};
+  const adminPreview=await ok(admin,"/notifications/preview",teacherAudience);
+  assert.equal(adminPreview.count,1);
+  await ok(admin,"/notifications/send",{...teacherAudience,signature:adminPreview.signature,title:"Lịch chấm tuần",body:"Kiểm tra các bài được giao."},{key:randomUUID()});
+  assert.ok((await ok(teacher,"/notifications")).rows.some(row=>row.notification.senderId===admin.id && row.notification.senderRole==="admin"));
+  const msg = {...audience,signature:preview.signature,title:"Nhắc chuẩn bị bài",body:"Đọc lại đề trước buổi học."};
+  const sendKey={key:randomUUID()};
+  await ok(teacher,"/notifications/send",msg,sendKey);
+  await ok(teacher,"/notifications/send",msg,sendKey);
+  assert.equal((await request(teacher,"/notifications/preview",{scope:"user",ids:[outsider.id]})).status,404);
+  assert.equal((await request(learner,"/notifications/send",msg,sendKey)).status,403);
+  const messages = async who => (await ok(who,"/notifications")).rows.filter(row=>row.notification.title===msg.title);
+  const mine=await messages(learner);
+  assert.equal(mine.length,1);
+  assert.equal(mine[0].notification.senderRole,"teacher");
+  assert.equal((await messages(outsider)).length,0);
+  assert.equal((await request(peer,"/notifications/"+mine[0].id+"/read",{})).status,404);
+  await ok(learner,"/notifications/"+mine[0].id+"/read",{});
+  assert.ok((await messages(learner))[0].readAt);
+  assert.equal((await messages(peer))[0].readAt,null);
+  await ok(peer,"/notifications/read-all",{});
+  assert.equal((await ok(peer,"/notifications?unread=1")).count,0);
   const courseGrant = (await ok(learner, "/me/credits")).find(
     (g) => g.kind === "course",
   );
@@ -217,6 +283,11 @@ test("Manual orders, concurrent debit and refund, weekly receipts and publicatio
   };
   assert.equal((await request(outsider, groupPath, plan)).status, 403);
   await ok(teacher, groupPath, plan);
+  for(let i=0;i<2;i++) {
+    const reminders=(await ok(learner,"/notifications")).rows.filter(r=>r.notification.kind==="reminder");
+    assert.equal(reminders.length,1);
+    assert.equal(reminders[0].notification.target,"/group?assignment="+assignments[1].id);
+  }
   const timed = await ok(
     learner,
     "/assignments/" + assignments[1].id + "/start",
@@ -245,6 +316,10 @@ test("Manual orders, concurrent debit and refund, weekly receipts and publicatio
     ok(learner, submit, { essayVersionId: weekly.id }),
   ]);
   assert.equal(receipts[0].id, receipts[1].id);
+  await db.enrollment.update({where:{id:enrollment.id},data:{expiresAt:new Date(Date.now()+3600000)}});
+  await ok(learner,"/notifications");
+  assert.equal(await db.notification.count({where:{eventKey:"due:"+enrollment.id+":"+week.id}}),0);
+  await db.enrollment.update({where:{id:enrollment.id},data:{expiresAt:new Date(enrollment.expiresAt)}});
   assert.equal(
     await db.creditLedger.count({ where: { grantId: courseGrant.id } }),
     before,
@@ -327,9 +402,19 @@ test("Manual orders, concurrent debit and refund, weekly receipts and publicatio
     ).status,
     400,
   );
-  await ok(teacher, detail + "/evaluation-draft", feedback, { method: "PUT" });
+  assert.equal((await request(teacher, detail + "/publish", {})).status, 409);
+  const saveEvaluation = body => ok(teacher, detail + "/evaluation-draft", body, { method: "PUT" });
+  assert.equal((await saveEvaluation(feedback)).evidence, feedback.evidence);
+  for (const evidence of ["", "  \n ", undefined]) {
+    assert.equal((await saveEvaluation({ ...feedback, evidence })).evidence, "");
+  }
   assert.equal((await ok(learner, detail)).evaluation, null);
   await ok(teacher, detail + "/publish", {});
+  assert.equal((await ok(learner, detail)).evaluation.evidence, "");
+  const resultNotice=(await ok(learner,"/notifications")).rows.find(r=>r.notification.kind==="feedback");
+  assert.equal(resultNotice.notification.target,"/reviews?review="+active.id);
+  await ok(learner,"/notifications/"+resultNotice.id+"/read",{});
+  assert.ok((await ok(teacher,"/notifications")).rows.some(r=>r.notification.target==="/teacher/group?assignment="+week.id));
   assert.deepEqual(
     (await ok(learner, detail)).evaluation.scores,
     feedback.scores,
@@ -341,6 +426,7 @@ test("Manual orders, concurrent debit and refund, weekly receipts and publicatio
   assert.ok(
     !(await ok(outsider, "/support-tickets")).some((t) => t.id === ticket.id),
   );
+  assert.ok((await ok(admin,"/notifications")).rows.some(r=>r.notification.target==="/admin/support?ticket="+ticket.id));
   await ok(admin, "/admin/support-tickets/" + ticket.id + "/resolve", {});
   assert.equal(
     (await ok(learner, "/support-tickets")).find((t) => t.id === ticket.id)

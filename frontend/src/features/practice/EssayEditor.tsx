@@ -1,4 +1,5 @@
 import { ChevronRight } from "lucide-react";
+import type { Passage } from "./passage";
 import type { RefObject } from "react";
 
 type EssayEditorProps = {
@@ -10,10 +11,11 @@ type EssayEditorProps = {
   versionNumber: number;
   wordCount: number;
   minimumWords: number;
-  onTextChange: (text: string) => void;
+  onAsk?: () => void;
+  onTextChange: (text: string, caret: number) => void;
   onOutlineChange: (outline: string) => void;
   onToggleOutline: () => void;
-  onSelectionChange: (selection: string) => void;
+  onSelectionChange: (selection: Passage | null) => void;
 };
 
 export function EssayEditor({
@@ -25,6 +27,7 @@ export function EssayEditor({
   versionNumber,
   wordCount,
   minimumWords,
+  onAsk,
   onTextChange,
   onOutlineChange,
   onToggleOutline,
@@ -39,7 +42,7 @@ export function EssayEditor({
             {locked ? `Phiên bản V${versionNumber}` : "Bài viết của bạn"}
           </strong>
         </div>
-        <button className="text-link" onClick={onToggleOutline}>
+        <button className="text-link" aria-expanded={outlineOpen} onClick={onToggleOutline}>
           {outlineOpen ? "Ẩn" : "Mở"} dàn ý <ChevronRight size={14} />
         </button>
       </div>
@@ -60,12 +63,15 @@ export function EssayEditor({
         placeholder="Start with your first idea…"
         value={text}
         readOnly={locked}
-        onChange={(e) => onTextChange(e.target.value)}
+        onChange={(e) => onTextChange(e.target.value, e.target.selectionStart)}
         onSelect={() => {
           const editor = editorRef.current;
           if (editor) {
             onSelectionChange(
-              editor.value.slice(editor.selectionStart, editor.selectionEnd),
+              editor.selectionStart === editor.selectionEnd ? null : {
+                start: editor.selectionStart, end: editor.selectionEnd,
+                text: editor.value.slice(editor.selectionStart, editor.selectionEnd),
+              },
             );
           }
         }}
@@ -75,6 +81,7 @@ export function EssayEditor({
           {wordCount} từ{" "}
           <span className="muted">/ {minimumWords} tối thiểu</span>
         </span>
+        {onAsk && <button className="text-link" onClick={onAsk}>Hỏi AI về đoạn này</button>}
         <span className="small muted">
           {locked ? "Đã chốt bản nộp" : "Bản nháp · Chưa chấm"}
         </span>

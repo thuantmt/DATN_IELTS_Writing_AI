@@ -12,32 +12,24 @@ import { Badge } from "../../shared/components/ui";
 import { api } from "../../shared/api/client";
 import { useSession } from "../../shared/api/session";
 import { afterLogin,homeFor } from "../../app/access";
+const notebook = new URL("../../assets/writing-notebook.webp", import.meta.url).href;
 export function PublicHome() {
   return (
     <div className="public-shell">
       <PublicHeader />
       <main className="public-main">
-        <div className="public-hero">
-          <Badge>IELTS ACADEMIC WRITING</Badge>
-          <h1>
-            Viết bằng ý tưởng của bạn.
-            <br />
-            <em>Tiến bộ qua từng cuộc trò chuyện.</em>
-          </h1>
-          <p>
-            Không chỉ biết bài viết được bao nhiêu điểm. Hiểu vì sao, hỏi lại
-            khi chưa rõ và từng bước viết tốt hơn.
-          </p>
-          <div className="inline">
-            <Link className="button" to="/register">
-              Bắt đầu luyện viết <ArrowRight size={17} />
-            </Link>
-            <Link className="button secondary" to="/practice">
-              Xem kho đề
-            </Link>
+        <section className="study-banner welcome-banner" data-enter aria-labelledby="welcome-title">
+          <div className="study-copy">
+            <span className="study-label"><PenLine size={16}/> IELTS Academic Writing</span>
+            <h1 id="welcome-title">Luyện viết IELTS<br/><em>cùng WritePath.</em></h1>
+            <p>Viết Task 1 và Task 2, hỏi về một đoạn trong bài và lưu lại từng lần chỉnh sửa.</p>
+            <div className="inline">
+              <Link className="button" to="/register">Bắt đầu luyện viết <ArrowRight size={17}/></Link>
+              <Link className="welcome-link" to="/practice">Xem kho đề</Link>
+            </div>
           </div>
-
-        </div>
+          <img src={notebook} alt="" width={1152} height={768} fetchPriority="high"/>
+        </section>
         <div className="public-features">
           {[
             [
@@ -94,7 +86,7 @@ export function PublicHeader() {
         <span className="brand-mark">
           <PenLine size={21} />
         </span>
-        <span>Trang giới thiệu</span>
+        <span>WritePath</span>
       </Link>
       <nav>
         <Link to="/practice">Kho đề</Link>
@@ -140,10 +132,10 @@ export function Auth({ kind }: { kind: "login" | "register" | "forgot" | "reset"
   }
   const title =
     kind === "login"
-      ? "Chào mừng bạn trở lại."
+      ? "Đăng nhập"
       : kind === "register"
-        ? "Bắt đầu hành trình viết."
-        : "Tìm lại lối vào không gian viết.";
+        ? "Đăng ký tài khoản"
+        : kind === "reset" ? "Đặt mật khẩu mới" : "Khôi phục mật khẩu";
   return (
     <div className="public-shell">
       <PublicHeader />
@@ -182,7 +174,7 @@ export function Auth({ kind }: { kind: "login" | "register" | "forgot" | "reset"
               ? "Tạo tài khoản người học để bắt đầu."
               : kind === "forgot"
                 ? "Nhập email bạn đã dùng để đăng ký."
-                : "Tiếp tục từ nơi bạn đã dừng lại."}
+                : kind === "reset" ? "Nhập và xác nhận mật khẩu mới cho tài khoản." : "Mở lại bài viết và theo dõi tiến độ của bạn."}
           </p>
           {error&&<div className="notice warning" role="alert">{error}</div>}
           {done?<p role="status">{done}</p>:(

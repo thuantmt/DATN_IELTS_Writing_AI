@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useId, useRef } from "react";
+import type { PointerEvent, ReactNode } from "react";
 import { X, ArrowUpRight, FileText } from "lucide-react";
 export function Badge({
   children,
@@ -52,6 +52,13 @@ export function Empty({
     </div>
   );
 }
+function isDialogBackdrop(e: PointerEvent<HTMLDialogElement>) {
+  if (e.target !== e.currentTarget) return false;
+  const rect = e.currentTarget.getBoundingClientRect();
+  return e.clientX < rect.left || e.clientX >= rect.right ||
+    e.clientY < rect.top || e.clientY >= rect.bottom;
+}
+
 export function Modal({
   title,
   children,
@@ -61,7 +68,10 @@ export function Modal({
   children: ReactNode;
   onClose: () => void;
 }) {
+  const headingId = useId();
   const ref = useRef<HTMLDialogElement>(null);
+  const backdropPress = useRef<{ id: number; x: number; y: number } | null>(null);
+  const backdropClick = useRef(false);
   useEffect(() => {
     const d = ref.current;
     d?.showModal();
@@ -70,13 +80,38 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      onCancel={onClose}
+      aria-labelledby={headingId}
+      onCancel={e=>{e.preventDefault();onClose();}}
+      onPointerDown={(e) => {
+        backdropClick.current = false;
+        backdropPress.current = e.isPrimary && e.button === 0 && isDialogBackdrop(e)
+          ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
+      }}
+      onPointerMove={(e) => {
+        const start = backdropPress.current;
+        if (start?.id === e.pointerId &&
+          (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5 || !isDialogBackdrop(e))) {
+          backdropPress.current = null;
+        }
+      }}
+      onPointerUp={(e) => {
+        const start = backdropPress.current;
+        backdropClick.current = start?.id === e.pointerId && isDialogBackdrop(e) &&
+          Math.hypot(e.clientX - start.x, e.clientY - start.y) <= 5;
+        backdropPress.current = null;
+      }}
+      onPointerCancel={() => {
+        backdropPress.current = null;
+        backdropClick.current = false;
+      }}
       onClick={(e) => {
-        if (e.target === ref.current) onClose();
+        const dismiss = backdropClick.current && e.target === e.currentTarget;
+        backdropClick.current = false;
+        if (dismiss) onClose();
       }}
     >
       <div className="modal-head">
-        <h2>{title}</h2>
+        <h2 id={headingId}>{title}</h2>
         <button
           className="icon-button"
           aria-label="Đóng hộp thoại"

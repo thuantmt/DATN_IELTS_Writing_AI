@@ -1,3 +1,4 @@
+import { NotificationsController } from "./notifications.controller";
 import { Module } from "@nestjs/common";
 import { GroupsController } from "./groups.controller";
 import { OperationsController } from "./operations.controller";
@@ -7,6 +8,7 @@ import { SupportController } from "./support.controller";
 
 @Module({
   controllers: [
+    NotificationsController,
     OrdersController,
     ReviewsController,
     GroupsController,

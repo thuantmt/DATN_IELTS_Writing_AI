@@ -30,6 +30,20 @@ test("Admin creates, edits and deletes accounts while preserving linked records 
   assert.equal((await call("POST", users, body)).status, 409);
   const path = users + "/" + id;
   const originalSession = await login(url, email, password);
+  const search="/admin/accounts?q="+encodeURIComponent(email);
+  assert.equal((await call("GET",search+"&role=teacher")).data.total,1);
+  assert.equal((await call("GET",search+"&role=learner")).data.total,0);
+  assert.equal((await call("GET",search+"&role=admin")).data.total,0);
+  assert.equal((await call("GET",search+"&role=teacher",undefined,originalSession)).status,403);
+  assert.equal((await call("GET",path,undefined,learner)).status,403);
+  const own=await call("GET","/me/profile?id="+learner.id,undefined,originalSession);
+  assert.equal(own.data.id,id);
+  assert.deepEqual(own.data.groups,[]);
+  assert.deepEqual(own.data.permissions,[]);
+  const student=(await call("GET",users+"/"+learner.id)).data;
+  assert.equal(student.singleCredits,0);
+  assert.equal(student.courseCredits,0);
+  assert.deepEqual(student.enrollments,[]);
   for (const invalid of [{role:"admin"}, {email:""}, {displayName:null}, {passwordHash:"invalid"}]) {
     assert.equal((await call("PATCH", path, {...invalid,reason})).status, 400);
   }

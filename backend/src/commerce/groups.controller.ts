@@ -8,7 +8,8 @@ import {
   Param,
   Post,
 } from "@nestjs/common";
-import { CurrentUser, Roles } from "../auth/access";
+import { notify } from "./notifications";
+import { CurrentUser, Principal, Roles } from "../auth/access";
 import { PrismaService } from "../prisma.service";
 import {
   Actor,
@@ -25,7 +26,7 @@ import {
   unavailable,
 } from "./common";
 
-function dates(
+export function dates(
   startsAt: Date,
   expiresAt: Date,
   a: { week: number; dueAt: Date | null; opensAt: Date | null },
@@ -291,7 +292,7 @@ export class GroupsController {
   @Post("assignments/:id/submissions")
   @Roles("learner")
   submit(
-    @CurrentUser() u: Actor,
+    @CurrentUser() u: Principal,
     @Param("id") assignmentId: string,
     @Body() b: Input,
   ) {
@@ -335,6 +336,11 @@ export class GroupsController {
         },
       });
       if (!v) unavailable();
+      const group = await tx.courseGroup.findUniqueOrThrow({where:{id:a.groupId}});
+      if (group.teacherId) await notify(tx,"submission:"+enrollment.id+":"+assignmentId,[group.teacherId],{
+        kind:"submission", title:"Học viên đã nộp bài tuần", body:u.displayName+" · "+group.name+" · "+a.title,
+        target:"/teacher/group?assignment="+assignmentId,
+      });
       return tx.assignmentSubmission.create({
         data: {
           assignmentId,

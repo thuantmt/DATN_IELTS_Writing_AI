@@ -6,6 +6,7 @@ model User {
   role String @default("learner")
   active Boolean @default(true)
   createdAt DateTime @default(now())
+  notifications NotificationDelivery[]
   sessions Session[]
   resets PasswordReset[]
   permissions TeacherPermission[]

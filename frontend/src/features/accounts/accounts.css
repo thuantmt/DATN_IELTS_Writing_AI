@@ -1,0 +1,13 @@
+﻿.account-details {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px}
+.account-details .card,.account-directory {padding:clamp(16px,2.5vw,26px);min-width:0}
+.account-details h2 {margin-top:0;font-size:1.15rem}
+.account-details dl {display:grid;gap:4px;margin:0}
+.account-details dt {font-size:.85rem;color:var(--muted)}
+.account-details dd {margin:0 0 10px;font-weight:600;overflow-wrap:anywhere}
+.account-details fieldset {border:1px solid var(--border);border-radius:8px;margin:10px 0}
+.account-details fieldset label {display:block;margin:6px}
+.account-tabs,.account-filters,.account-pagination {display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.account-tabs .active {background:var(--cobalt);color:white}
+.account-filters .field {flex:1 1 170px;margin:0}
+.account-pagination {justify-content:flex-end}
+.header-right .avatar.account-link {display:flex;align-items:center;justify-content:center;text-decoration:none;flex-shrink:0}

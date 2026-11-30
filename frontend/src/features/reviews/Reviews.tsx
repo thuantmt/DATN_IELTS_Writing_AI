@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router-dom";
 import { loadRows } from "../courses/service";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -45,7 +46,7 @@ export function Feedback({ review }: { review: Review }) {
             ))}
           </div>
           <p>{f.note}</p>
-          <blockquote>{f.evidence}</blockquote>
+          {f.evidence?.trim() && <blockquote>{f.evidence}</blockquote>}
           <p>{f.suggestion}</p>
         </>
       )}
@@ -79,8 +80,10 @@ export default function Reviews() {
       loadRows<Version>("/me/review-versions"),
     ]),
   );
+  const [query,setQuery]=useSearchParams();
+  const view=query.get("review");
+  const setView=(id:string)=>setQuery(id?{review:id}:{});
   const [filter, setFilter] = useState("all"),
-    [view, setView] = useState(""),
     [key, setKey] = useState(""),
     [versionId, setVersion] = useState(""),
     [grant, setGrant] = useState("");
@@ -106,7 +109,7 @@ export default function Reviews() {
     <>
       <Heading
         eyebrow="PHẢN HỒI TỪ GIẢNG VIÊN"
-        title="Một góc nhìn khác cho bài viết của bạn."
+        title="Bài gửi giảng viên"
         description="Theo dõi đúng phiên bản, đúng người chấm và thời gian trả dự kiến."
         action={
           <button

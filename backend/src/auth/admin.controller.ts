@@ -1,4 +1,5 @@
-import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, Patch, Post, Put } from "@nestjs/common";
+import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, Patch, Post, Put, Query } from "@nestjs/common";
+import { accountProfile } from "./account-profile";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma.service";
 import { CurrentUser, Principal, Roles } from "./access";
@@ -32,6 +33,23 @@ async function lockAdministrators(tx: Prisma.TransactionClient, actorId: string)
 @Roles("admin") @Controller("admin")
 export class AdminUsersController {
   constructor(private readonly db:PrismaService){}
+  @Get("accounts")
+  async directory(@Query("role") role:string,@Query("q") search="",@Query("status") status="all",@Query("page") rawPage="1") {
+    if (!["learner","teacher","admin"].includes(role) || typeof search!=="string" || search.length>254 ||
+        !["all","active","locked"].includes(status) || !/^[1-9]\d{0,6}$/.test(rawPage))
+      throw new BadRequestException("Bộ lọc tài khoản không hợp lệ.");
+    const term=search.trim(),page=Number(rawPage),size=20;
+    const where:Prisma.UserWhereInput={role,active:status==="all"?undefined:status==="active",
+      OR:term?[{displayName:{contains:term}},{email:{contains:term.toLowerCase()}}]:undefined};
+    return this.db.$transaction(async tx=>{
+      const total=await tx.user.count({where});
+      const current=Math.min(page,Math.max(1,Math.ceil(total/size)));
+      const rows=await tx.user.findMany({where,skip:(current-1)*size,take:size,orderBy:[{createdAt:"desc"},{id:"asc"}],
+        select:{...userFields,teachingGroups:role==="teacher"?{select:{id:true,name:true},orderBy:{name:"asc"}}:false}});
+      return {rows,total,page:current,pages:Math.ceil(total/size)};
+    });
+  }
+  @Get("users/:id") detail(@Param("id") id:string) {return accountProfile(this.db,id);}
   @Get("users") list(){return this.db.user.findMany({orderBy:{createdAt:"desc"},select:{...userFields,permissions:true}});}
   @Post("users")
   async create(@CurrentUser() actor: Principal, @Body() body: any) {

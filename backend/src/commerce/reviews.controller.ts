@@ -10,6 +10,7 @@ import {
   Query,
   UnprocessableEntityException,
 } from "@nestjs/common";
+import { notify } from "./notifications";
 import { CurrentUser, Roles } from "../auth/access";
 import { PrismaService } from "../prisma.service";
 import {
@@ -192,6 +193,7 @@ export class ReviewsController {
           reason: "review_requested",
         },
       });
+      await notify(tx,"assign:"+review.id,[assignedTeacherId],{kind:"assignment",title:"Bạn được phân công chấm bài",body:task,target:"/teacher?review="+review.id});
       return review;
     });
   }
@@ -285,21 +287,26 @@ export class ReviewsController {
       )
     )
       throw new BadRequestException("Cần bốn điểm từ 0 đến 9 theo bước 0,5.");
-    const evidence = stringField(b.evidence, "Dẫn chứng", 3000),
+    const rawEvidence = b.evidence ?? "";
+    const evidence = typeof rawEvidence === "string" && !rawEvidence.trim()
+      ? ""
+      : stringField(rawEvidence, "Dẫn chứng", 3000),
       suggestion = stringField(b.suggestion, "Gợi ý", 3000),
       note = stringField(b.note, "Nhận xét", 3000);
     return this.db.$transaction(async (tx) => {
       const r = await marking(tx, id, u);
       if (r.status !== "marking")
         conflict("Chỉ lưu nhận xét trong khi đang chấm.");
-      const version = await tx.essayVersion.findUniqueOrThrow({
-        where: { id: r.essayVersionId },
-        select: { text: true },
-      });
-      if (!version.text.includes(evidence))
-        throw new BadRequestException(
-          "Dẫn chứng phải nằm nguyên văn trong phiên bản đã gửi.",
-        );
+      if (evidence) {
+        const version = await tx.essayVersion.findUniqueOrThrow({
+          where: { id: r.essayVersionId },
+          select: { text: true },
+        });
+        if (!version.text.includes(evidence))
+          throw new BadRequestException(
+            "Không tìm thấy dẫn chứng trong bản đã gửi. Hãy chép lại đoạn trích từ bài viết hoặc để trống ô dẫn chứng.",
+          );
+      }
       const data = { scores: scores as number[], evidence, note, suggestion };
       return tx.teacherEvaluation.upsert({
         where: { reviewId: id },
@@ -319,8 +326,9 @@ export class ReviewsController {
         r.status !== "marking" ||
         !(await tx.teacherEvaluation.count({ where: { reviewId: id } }))
       )
-        conflict("Cần lưu đủ điểm, dẫn chứng và gợi ý trước khi công bố.");
+        conflict("Cần lưu đủ điểm, nhận xét và gợi ý sửa trước khi công bố.");
       const now = new Date();
+      await notify(tx,"published:"+id,[r.learnerId],{kind:"feedback",title:"Bài "+r.task+" của bạn đã được chấm",body:"Xem điểm và nhận xét của giảng viên.",target:"/reviews?review="+id});
       await tx.teacherEvaluation.update({
         where: { reviewId: id },
         data: { publishedAt: now },
@@ -358,6 +366,7 @@ export class ReviewsController {
           reason: "unable_to_assign",
         },
       });
+      await notify(tx,"cancel:"+id,[r.assignedTeacherId],{kind:"cancel",title:"Yêu cầu chấm đã được hủy",body:r.task+" · "+reason});
       await tx.reviewEvent.create({
         data: { reviewId: id, actorId: u.id, action: "cancel", reason },
       });
@@ -385,7 +394,7 @@ export class ReviewsController {
       await tx.teacherEvaluation.deleteMany({
         where: { reviewId: id, publishedAt: null },
       });
-      await tx.reviewEvent.create({
+      const event = await tx.reviewEvent.create({
         data: {
           reviewId: id,
           actorId: u.id,
@@ -394,6 +403,8 @@ export class ReviewsController {
           teacherId,
         },
       });
+      await notify(tx,"out:"+event.id,[r.assignedTeacherId],{kind:"reassigned",title:"Bài chấm đã được chuyển cho giảng viên khác",body:r.task+" · "+reason});
+      await notify(tx,"in:"+event.id,[teacherId],{kind:"assignment",title:"Bạn được phân công chấm bài",body:r.task+" · "+reason,target:"/teacher?review="+id});
       return tx.reviewRequest.update({
         where: { id },
         data: { assignedTeacherId: teacherId, status: "waiting" },

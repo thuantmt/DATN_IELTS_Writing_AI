@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router-dom";
 import { loadRows } from "../courses/service";
 import { useState } from "react";
 import { Check } from "lucide-react";
@@ -51,13 +52,15 @@ type Metrics = {
   };
 };
 export function AdminOverview() {
+  const [query]=useSearchParams();
   const r = useResource(() =>
     Promise.all([api<Metrics>("/admin/metrics"), loadRows<Order>("/orders")]),
   );
   const action = useAction(),
     [order, setOrder] = useState<Order | null>(null);
   if (!r.data) return <State resource={r} />;
-  const [m, orders] = r.data;
+  const [m, allOrders] = r.data;
+  const orders=query.has("order")?allOrders.filter(o=>o.id===query.get("order")):allOrders;
   return (
     <>
       <Heading
@@ -65,7 +68,7 @@ export function AdminOverview() {
         title="Tổng quan hệ thống"
         description="Đối soát giao dịch và theo dõi hoạt động học tập."
       />
-      <div className="review-summary">
+      <div className="review-summary operations-metrics">
         {[
           [m.users, "Tài khoản"],
           [m.questions, "Đề luyện"],
@@ -79,8 +82,8 @@ export function AdminOverview() {
           </div>
         ))}
       </div>
-      <div className="card">
-        <h2>Hoạt động AI</h2>
+      <details className="card operations-details">
+        <summary>Hoạt động AI</summary>
         <p>
           {m.aiJobs} yêu cầu · {m.aiFailures} yêu cầu lỗi · {m.aiRetries} lần
           thử lại.
@@ -100,7 +103,7 @@ export function AdminOverview() {
         {m.aiUsage.costs ? m.aiUsage.costs.map(c=><p key={c.currency}>
           Chi phí đã báo · {c.amount} {c.currency} · {c.invocations}/{m.aiUsage.invocations} lần gọi
         </p>) : <p>Chưa có chi phí kèm đơn vị tiền từ nhà cung cấp.</p>}
-      </div>
+      </details>
       <SectionTitle title="Đối soát đơn" />
       <Result action={action} />
       {!orders.length ? (
@@ -235,7 +238,9 @@ export function TeacherGroup() {
 }
 export function TeacherQueue() {
   const list = useResource(() => loadRows<Review>("/review-requests"));
-  const [id, setId] = useState("");
+  const [query,setQuery]=useSearchParams();
+  const id=query.get("review");
+  const setId=(id:string)=>setQuery(id?{review:id}:{});
   if (!list.data) return <State resource={list} />;
   return (
     <>
@@ -388,9 +393,8 @@ function MarkReview({ id, close }: { id: string; close: () => void }) {
                 />
               </label>
               <label className="field">
-                Dẫn chứng nguyên văn
+                Dẫn chứng nguyên văn (không bắt buộc)
                 <textarea
-                  required
                   name="evidence"
                   defaultValue={item.evaluation?.evidence || ""}
                 />
@@ -578,7 +582,7 @@ export function Settings() {
     <>
       <Heading
         eyebrow="CẤU HÌNH SẢN PHẨM"
-        title="Công bố quyền lợi trước khi ghi danh."
+        title="Cấu hình sản phẩm và chấm bài"
         description="Quyền lợi mới áp dụng cho những đơn phát sinh sau khi lưu."
       />
       {p && (
@@ -671,12 +675,14 @@ async function attachmentData(file:File|null){
   return {name:file.name,mime:file.type,data:url.substring(url.indexOf(",")+1)};
 }
 export function Support({ admin = false }: { admin?: boolean }) {
+  const [query]=useSearchParams();
   const r = useResource(() => api<Ticket[]>("/support-tickets")),
     a = useAction(),
     [text, setText] = useState(""),
     [questionId,setQuestionId]=useState(""),
     [jobId,setJobId]=useState(""),
     [file,setFile]=useState<File|null>(null),
+    [requestKey,setRequestKey]=useState(()=>crypto.randomUUID()),
     [uploadKey,setUploadKey]=useState(0);
   const choices=useResource(()=>admin?Promise.resolve<ReportContext>({questions:[],jobs:[]}):api<ReportContext>("/support-context"),[String(admin)]);
   if (!r.data) return <State resource={r} />;
@@ -687,7 +693,7 @@ export function Support({ admin = false }: { admin?: boolean }) {
         title={
           admin
             ? "Phiếu báo lỗi hệ thống"
-            : "Có điều gì đang cản trở buổi luyện?"
+            : "Trợ giúp và báo lỗi"
         }
         description="Báo lỗi kỹ thuật hoặc nội dung đề. Phiếu hỗ trợ không tiêu hao lượt chấm."
       />
@@ -697,9 +703,10 @@ export function Support({ admin = false }: { admin?: boolean }) {
           onSubmit={(e) => {
             e.preventDefault();
             a.run(
-              async () => post("/support-tickets", { text,questionId:questionId||undefined,jobId:jobId||undefined,attachment:await attachmentData(file) }),
+              async () => post("/support-tickets", { text,questionId:questionId||undefined,jobId:jobId||undefined,attachment:await attachmentData(file) },requestKey),
               () => {
                 setText("");
+                setRequestKey(crypto.randomUUID());
                 setFile(null);setQuestionId("");setJobId("");setUploadKey(n=>n+1);
                 r.reload();
               },
@@ -738,7 +745,7 @@ export function Support({ admin = false }: { admin?: boolean }) {
       <Result action={a} />
       <SectionTitle title="Danh sách phiếu" />
       {r.data.length ? (
-        r.data.map((t) => (
+        r.data.filter(t=>!query.has("ticket") || t.id===query.get("ticket")).map((t) => (
           <div key={t.id} className="card ticket">
             <div>
               <Badge>{t.status === "open" ? "Chờ xử lý" : "Đã xử lý"}</Badge>

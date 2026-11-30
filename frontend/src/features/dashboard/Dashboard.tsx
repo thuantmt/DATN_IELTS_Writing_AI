@@ -3,8 +3,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   BookOpen,
-  Clock3,
-  Flame,
   PenLine,
   Target,
   TrendingUp,
@@ -17,7 +15,6 @@ import {
   Badge,
   Heading,
   SectionTitle,
-  DateLabel
 } from "../../shared/components/ui";
 const loadDashboard = async () => {
   const [essays,questions,progress]=await Promise.all([
@@ -27,7 +24,7 @@ const loadDashboard = async () => {
 };
 
 const illustrationUrl = new URL(
-  "../../assets/writepath-illustration.webp",
+  "../../assets/writing-notebook.webp",
   import.meta.url,
 ).href;
 
@@ -36,14 +33,12 @@ export default function Dashboard() {
   const {value:state,...loading}=useResource(user?.id || "",loadDashboard);
   if (!state) return <LoadState {...loading}/>;
   const {progress}=state;
-  const current=state.essays.filter(e=>!e.assessmentSession?.submittedAt).sort((a,b)=>Date.parse(b.draft.savedAt)-Date.parse(a.draft.savedAt))[0];
+  const current=state.essays.filter(e=>e.mode==="practice" && e.versions[0]?.draftRevision!==e.draft.revision).sort((a,b)=>Date.parse(b.draft.savedAt)-Date.parse(a.draft.savedAt))[0];
   const question=current?.questionVersion;
   return (
     <>
       <Heading
-        eyebrow="KHÔNG GIAN CỦA BẠN"
-        title={`Chào ${user?.displayName}, viết tốt hơn mỗi ngày.`}
-        description="Một ý tưởng rõ ràng. Một đoạn viết tốt hơn. Một bước gần mục tiêu."
+        title={`Chào ${user?.displayName}`}
         action={
           <Link className="button secondary" to="/assessment">
             <Target size={16} />
@@ -51,25 +46,16 @@ export default function Dashboard() {
           </Link>
         }
       />
-      <section className="hero">
-        <div className="hero-copy">
-          <h2>
-            Viết rõ ý.
-            <br />
-            <em>Sửa đúng chỗ.</em>
-          </h2>
-          <p>Luyện Task 1 &amp; 2, hỏi AI ngay trên đoạn viết và tự sửa bài.</p>
-          <Link className="button light" to="/practice">
-            Bắt đầu luyện viết <ArrowRight size={17} />
+      <section className="study-banner" aria-labelledby="study-title" data-enter>
+        <div className="study-copy">
+          <span className="study-label"><PenLine size={16}/> IELTS Academic Writing</span>
+          <h2 id="study-title">{current ? <>Viết tiếp<br/><em>bài đang dở.</em></> : <>Bắt đầu<br/><em>bài luyện viết.</em></>}</h2>
+          <p>{question ? `${question.task} · ${question.title}` : "Chọn một đề Task 1 hoặc Task 2 để bắt đầu buổi luyện hôm nay."}</p>
+          <Link className="button" to={current ? `/write/${current.id}` : "/practice"}>
+            {current ? "Viết tiếp" : "Chọn đề luyện viết"} <ArrowRight size={17}/>
           </Link>
         </div>
-        <img
-          className="hero-art"
-          src={illustrationUrl}
-          width={1129}
-          height={724}
-          alt="Ví dụ sửa câu “Buses are good.” thành “Buses reduce traffic.”"
-        />
+        <img src={illustrationUrl} alt="" width={1152} height={768} fetchPriority="high"/>
       </section>
       <div className="stats-grid">
         <Stat
@@ -108,44 +94,7 @@ export default function Dashboard() {
       </div>
       <div className="dashboard-columns">
         <div>
-          <SectionTitle
-            title="Tiếp nối cảm hứng viết"
-            action={
-              <Link className="text-link" to="/history">
-                Tất cả bài viết <ArrowRight size={15} />
-              </Link>
-            }
-          />
-          <div className="card continue-card">
-            <div className="continue-icon">
-              <PenLine size={23} />
-            </div>
-            <div className="grow">
-              {question && <div className="inline">
-                <Badge tone="neutral">{question.task}</Badge>
-                <span className="muted small">
-                  {question.type}
-                </span>
-                <span className="draft-dot">Bản nháp</span>
-              </div>}
-              <h3>{question?.title || "Bắt đầu bài viết đầu tiên"}</h3>
-              <p>
-                {current
-                  ? "Đã lưu trên máy chủ"
-                  : "Chọn một chủ đề bạn muốn khám phá."}
-              </p>
-              <Link
-                className="text-link"
-                to={current ? `/write/${current.id}` : "/practice"}
-              >
-                Tiếp tục viết <ArrowRight size={15} />
-              </Link>
-            </div>
-          </div>
-          <SectionTitle
-            title="Gợi ý cho buổi luyện hôm nay"
-            action={<Badge tone="neutral">20–40 phút</Badge>}
-          />
+          <SectionTitle title="Đề luyện gợi ý" action={<Link className="text-link" to="/practice">Kho đề <ArrowRight size={15}/></Link>}/>
           <div className="recommend-grid">
             {progress.recommendations.map(r=><div className="card recommendation" key={r.code}>
               <Badge>{r.code}</Badge><h3>{r.focus}</h3><p>{r.title} · “{r.evidence}”</p>
@@ -216,21 +165,8 @@ export default function Dashboard() {
               </div>
             </div>
           </div>
-          <div className="tip-card">
-            <Flame size={20} />
-            <div>
-              <strong>Đều đặn hơn, vững vàng hơn.</strong>
-              <p>
-                Dành một buổi ngắn để sửa một đoạn. Bạn không cần viết lại cả
-                bài mỗi ngày.
-              </p>
-            </div>
-          </div>
+          <Link className="text-link study-history" to="/history">Xem các bài đã viết <ArrowRight size={15}/></Link>
         </aside>
-      </div>
-      <div className="bottom-note">
-        <Clock3 size={14} /> Lần lưu nháp gần nhất:{" "}
-        {current ? <DateLabel date={current.draft.savedAt} /> : "Chưa có"}
       </div>
     </>
   );

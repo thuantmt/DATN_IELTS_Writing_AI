@@ -7,10 +7,11 @@ export type Version = {id:string;versionNo:number;createdAt:string;draftRevision
 export type Draft = {text:string;outline:string;revision:number;savedAt:string};
 export type Attempt = {id:string;createdAt:string;mode:string;questionVersion:Question;versions:Version[];draft:Pick<Draft,'revision'|'savedAt'>;
   assessmentSession:{id:string;deadline:string;submittedAt:string|null;purpose:string}|null};
-export type EditorData = Attempt & {questionVersion:QuestionDetail;draft:Draft;writable:boolean;serverTime:string};
+export type EditorData = Attempt & {questionVersion:QuestionDetail;draft:Draft;writable:boolean;serverTime:string;
+  assessmentSession:(NonNullable<Attempt['assessmentSession']> & {essays:{id:string;questionVersion:{task:string}}[]})|null};
 export type TestSession = {id:string;purpose:string;startedAt:string;deadline:string;submittedAt:string|null;essays:{id:string;questionVersion:Question;versions:Version[]}[]};
 export type ProgressData = {targetBand:number;feedbackLanguage:string;practiceCount:number;questionCount:number;assessmentCount:number;versionCount:number;
-  returned:number;singleCredits:number;courseCredits:number;examBands:{sessionId:string;estimatedBand:number}[];
+  returned:number;singleCredits:number;courseCredits:number;examBands:{sessionId:string;startedAt:string;purpose:string;task1Title:string;task2Title:string;estimatedBand:number}[];
   points:{id:string;questionId:string;title:string;mode:string;task:string;source:string;scores:number[];createdAt:string}[];
   recommendations:{code:string;focus:string;evidence:string;title:string;next:{questionId:string;title:string;task:string}|null}[];
   repeatedIssues:{code:string;examples:{title:string;evidence:string}[]}[]};

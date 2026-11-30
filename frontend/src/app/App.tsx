@@ -1,5 +1,6 @@
+import { NotificationBell } from "../features/notifications/Notifications";
 import { WorkspaceRoutes } from "./routes";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Link,
   NavLink,
@@ -83,6 +84,22 @@ export default function App() {
   const navigate = useNavigate();
   const {user,loading,error,refresh,changed}=useSession();
   const [mobile,setMobile]=useState(false);
+  const menuTrigger=useRef<HTMLButtonElement>(null);
+  const closeMenuButton=useRef<HTMLButtonElement>(null);
+  function dismissMenu() {
+    setMobile(false);
+    requestAnimationFrame(()=>menuTrigger.current?.focus());
+  }
+  useEffect(()=>{
+    if(!mobile)return;
+    closeMenuButton.current?.focus();
+    const onKey=(event:KeyboardEvent)=>{if(event.key==="Escape")dismissMenu();};
+    const wide=window.matchMedia("(min-width:681px)");
+    const reset=()=>{if(wide.matches)setMobile(false);};
+    document.addEventListener("keydown",onKey);
+    wide.addEventListener("change",reset);
+    return ()=>{document.removeEventListener("keydown",onKey);wide.removeEventListener("change",reset);};
+  },[mobile]);
   const [logoutError,setLogoutError]=useState("");
   const [loggingOut,setLoggingOut]=useState(false);
   const path=location.pathname;
@@ -104,28 +121,29 @@ export default function App() {
   }
   const flat = menus[role].flatMap((s) => s.items);
   const title =
-    flat.find((m) => m[0] === location.pathname)?.[1] || "Không gian viết";
+    flat.find((m) => m[0] === location.pathname || (m[0]==="/admin/users" && path.startsWith("/admin/users/")))?.[1] || (path.startsWith("/account") ? "Tài khoản của tôi" : path==="/notifications" ? "Thông báo" : "Không gian viết");
   const label = {
     learner: "Người học",
     teacher: "Giảng viên",
     admin: "Quản trị viên",
   };
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-role={role}>
       {mobile && (
-        <div className="sidebar-backdrop" onClick={() => setMobile(false)} />
+        <div className="sidebar-backdrop" onClick={dismissMenu} />
       )}
-      <aside className={"sidebar " + (mobile ? "open" : "")}>
+      <aside id="workspace-menu" className={"sidebar " + (mobile ? "open" : "")}>
         <Link className="brand" to="/" onClick={() => setMobile(false)}>
           <span className="brand-mark">
             <PenLine size={21} />
           </span>
-          <span>Tổng quan</span>
+          <span>WritePath</span>
         </Link>
         <button
           className="mobile-close icon-button"
           aria-label="Đóng menu"
-          onClick={() => setMobile(false)}
+          ref={closeMenuButton}
+          onClick={dismissMenu}
         >
           <X />
         </button>
@@ -154,7 +172,7 @@ export default function App() {
                 return (
                   <NavLink
                     key={String(href)}
-                    end
+                    end={href!=="/admin/users"}
                     to={String(href)}
                     onClick={() => setMobile(false)}
                     className={({ isActive }) =>
@@ -180,7 +198,7 @@ export default function App() {
               <br />
               mục tiêu lớn của bạn.
             </p>
-            <Link to="/courses">
+            <Link to="/courses" onClick={() => setMobile(false)}>
               Khám phá khóa luyện <ArrowUpRight size={15} />
             </Link>
           </div>
@@ -205,12 +223,15 @@ export default function App() {
           </div>
         </div>
       </aside>
-      <div className="main-shell">
+      <div className="main-shell" inert={mobile}>
         <header className="topbar">
           <div className="breadcrumb">
             <button
               className="icon-button mobile-menu"
               aria-label="Mở menu"
+              ref={menuTrigger}
+              aria-expanded={mobile}
+              aria-controls="workspace-menu"
               onClick={() => setMobile(true)}
             >
               <Menu size={22} />
@@ -218,11 +239,12 @@ export default function App() {
             <strong>{String(title)}</strong>
           </div>
           <div className="header-right">
+            <NotificationBell key={user.id}/>
             {logoutError && <span role="alert">{logoutError}</span>}
             <button className="button secondary" disabled={loggingOut} onClick={logout}>Đăng xuất</button>
-            <div className="avatar small-avatar">
+            <Link to="/account" className="avatar small-avatar account-link" aria-label="Tài khoản của tôi" title="Tài khoản của tôi">
               {initials}
-            </div>
+            </Link>
           </div>
         </header>
         <main

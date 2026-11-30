@@ -21,7 +21,7 @@ export function Content({admin=false}:{admin?:boolean}){
   const tasks=data?.permissions.filter(p=>p.author).map(p=>p.task)||[];
   const alert=error&&<p role="alert">{error} <button className="text-link" onClick={store.refresh}>Tải lại</button></p>;
   const change=(suffix:string,body:unknown)=>void store.act(()=>api("/question-versions/"+view+"/"+suffix,{method:"POST",body}),()=>setView(null));
-  return <><Heading eyebrow={admin?"ĐIỀU PHỐI NỘI DUNG":"BIÊN SOẠN & PHẢN BIỆN"} title="Kho đề có chất lượng bắt đầu từ đây."
+  return <><Heading eyebrow={admin?"ĐIỀU PHỐI NỘI DUNG":"BIÊN SOẠN & PHẢN BIỆN"} title="Phiên bản đề và nhiệm vụ biên soạn"
     description={admin?"Kiểm tra nguồn, quyền sử dụng và kết luận phản biện trước khi xuất bản.":"Soạn đề và phản biện theo Task được giao."}
     action={admin?<button className="button" onClick={()=>setAssign(true)}>Giao nhiệm vụ soạn đề</button>:tasks.length>0&&<button className="button" onClick={()=>setEdit({kind:"create"})}>Soạn đề</button>}/>
     {alert}{!data&&!error&&<p role="status">Đang tải học liệu…</p>}

@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, Save, Send } from 'lucide-react';
+import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, BookOpen, Check, ChevronDown, MessageSquare, Save, Send } from 'lucide-react';
 import { api } from '../../shared/api/client';
 import { Badge, Modal } from '../../shared/components/ui';
 import { EvaluationPanel, FeedbackPanel } from '../feedback/FeedbackPanel';
+import { movePassage, type Passage } from './passage';
 import { EssayEditor } from './EssayEditor';
+import { SampleAnswer } from './SampleAnswer';
+import { TaskOnePrompt } from './TaskOnePrompt';
 import { errorMessage, LoadState, useResource, type Draft, type EditorData, type Version } from './api';
 
 const loadEssay=(id:string)=>api<EditorData>('/essays/'+encodeURIComponent(id));
@@ -17,12 +20,14 @@ export default function Writer() {
 }
 
 function Editor({essay}:{essay:EditorData}) {
+  const {state}=useLocation();
+  const navigate=useNavigate();
   const q=essay.questionVersion;
   const [draft,setDraft]=useState(essay.draft);
   const [text,setText]=useState(draft.text),[outline,setOutline]=useState(draft.outline);
   const [versions,setVersions]=useState(essay.versions);
   const [outlineOpen,setOutlineOpen]=useState(Boolean(essay.draft.outline));
-  const [selection,setSelection]=useState(''),[saveState,setSaveState]=useState<SaveState>('idle');
+  const [selection,setSelection]=useState<Passage|null>(null),[saveState,setSaveState]=useState<SaveState>('idle');
   const [serverCopy,setServerCopy]=useState<Draft|null>(null);
   const [error,setError]=useState(''),[submitting,setSubmitting]=useState(false);
   const [confirm,setConfirm]=useState(false),[editing,setEditing]=useState(false);
@@ -35,9 +40,49 @@ function Editor({essay}:{essay:EditorData}) {
   const latest=versions[0];
   const locked=!essay.writable || submitted || remaining===0 || (!editing && latest?.draftRevision===draft.revision);
   const dirty=text!==draft.text || outline!==draft.outline;
-  const editor=useRef<HTMLTextAreaElement>(null);
   const local=useRef({text,outline}),saved=useRef(draft);
   local.current={text,outline};
+  const [switching,setSwitching]=useState(false);
+  const blocker=useBlocker(({currentLocation,nextLocation})=>
+    currentLocation.pathname!==nextLocation.pathname &&
+    (local.current.text!==saved.current.text || local.current.outline!==saved.current.outline));
+  useEffect(()=>{
+    if(blocker.state!=='blocked')return;
+    if(window.confirm('Bản nháp còn nội dung chưa lưu. Rời trang?')) blocker.proceed();
+    else blocker.reset();
+  },[blocker]);
+  const editor=useRef<HTMLTextAreaElement>(null);
+  const anchors=useRef(new Map<string, Passage>());
+  const feedback=useRef<HTMLDetailsElement>(null);
+  const [askRequest,setAskRequest]=useState(0);
+  const [passageNotice,setPassageNotice]=useState('');
+  function changeText(next:string, caret:number) {
+    for(const anchor of new Set(anchors.current.values())) movePassage(anchor,text,next,caret);
+    setSelection(null);setPassageNotice('');setText(next);
+  }
+  function returnToPassage(jobId:string, quote:string, sameRevision:boolean) {
+    const area=editor.current;
+    if(!area)return;
+    const anchor=anchors.current.get(jobId);
+    // Old API records only contain the quotation. Resolve it only when unique
+    // and still looking at the same saved text.
+    const first=text.indexOf(quote);
+    const start=anchor ? anchor.start : sameRevision && !dirty && first===text.lastIndexOf(quote) ? first : -1;
+    if(start<0 || text.slice(start,start+quote.length)!==quote){
+      setPassageNotice('Đoạn trích đã thay đổi hoặc chưa xác định được vị trí trong bài hiện tại.');return;
+    }
+    setPassageNotice('');
+    if(window.matchMedia('(max-width: 900px)').matches && feedback.current)feedback.current.open=false;
+    area.focus();area.setSelectionRange(start,start+quote.length);
+    area.scrollIntoView({block:'nearest'});
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      area.getAnimations().find(animation=>animation.id==='passage-return')?.cancel();
+      area.animate([
+        {boxShadow:'inset 0 0 0 3px var(--cobalt)'},
+        {boxShadow:getComputedStyle(area).boxShadow},
+      ], {id:'passage-return',duration:450,easing:'ease-out'});
+    }
+  }
   const inflight=useRef<Promise<Draft>|null>(null);
   const key=useRef({revision:-1,value:''});
   const [endedMessage,setEndedMessage]=useState('');
@@ -74,6 +119,19 @@ function Editor({essay}:{essay:EditorData}) {
     inflight.current=request;
     return request;
   },[essay.id]);
+  const mounted=useRef(false);
+  useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
+  async function switchTask(id:string) {
+    setSwitching(true);
+    try {
+      await save();
+      if(mounted.current) navigate('/write/'+id,{replace:true});
+    } catch {
+      // save() already exposes the error and keeps the local draft for retry.
+    } finally {
+      if(mounted.current)setSwitching(false);
+    }
+  }
   useEffect(()=>{
     if (!dirty || locked || saveState!=='idle' || submitting) return;
     const timer=setTimeout(()=>{void save().catch(()=>{});},5000);
@@ -82,12 +140,8 @@ function Editor({essay}:{essay:EditorData}) {
   useEffect(()=>{
     if (!dirty) return;
     function unload(e:BeforeUnloadEvent){e.preventDefault();e.returnValue='';}
-    function navigation(e:MouseEvent){
-      const link=(e.target as Element|null)?.closest('a[href]');
-      if(link && !window.confirm('Bản nháp còn nội dung chưa lưu. Rời trang?')) {e.preventDefault();e.stopPropagation();}
-    }
-    window.addEventListener('beforeunload',unload);document.addEventListener('click',navigation,true);
-    return ()=>{window.removeEventListener('beforeunload',unload);document.removeEventListener('click',navigation,true);};
+    window.addEventListener('beforeunload',unload);
+    return ()=>window.removeEventListener('beforeunload',unload);
   },[dirty]);
   async function fetchConflict() {
     try {setServerCopy((await loadEssay(essay.id)).draft);} catch(e){setError(errorMessage(e));}
@@ -95,7 +149,7 @@ function Editor({essay}:{essay:EditorData}) {
   function resolveConflict(keepLocal:boolean) {
     if(!serverCopy)return;
     saved.current=serverCopy;setDraft(serverCopy);setServerCopy(null);
-    if(!keepLocal){setText(serverCopy.text);setOutline(serverCopy.outline);}
+    if(!keepLocal){for(const anchor of anchors.current.values())anchor.start=-1;setSelection(null);setText(serverCopy.text);setOutline(serverCopy.outline);}
     setSaveState('idle');setError('');
   }
   async function submit(){
@@ -118,13 +172,23 @@ function Editor({essay}:{essay:EditorData}) {
   const min=q.task==='Task 1'?150:250;
   const saveLabel=saveState==='saving'?'Đang lưu…':saveState==='conflict'?'Xung đột bản nháp':saveState==='error'?'Lưu chưa thành công':dirty?'Có thay đổi chưa lưu':'Đã lưu';
   return <>
-    <div className="writer-top"><Link className="text-link muted" to="/practice"><ArrowLeft size={16}/> Kho đề</Link>
+    <div className="writer-top"><Link className="text-link muted" to={state?.catalogPath || "/practice"} onClick={e=>{
+      if(state?.catalogPath && e.button===0 && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey){
+        e.preventDefault();navigate(-1);
+      }
+    }}><ArrowLeft size={16}/> Kho đề</Link>
       <div className="inline"><Badge tone="neutral">{q.task}</Badge><span>{q.type}</span></div>
       <span className="save-state" role="status"><Check size={14}/>{saveLabel}</span></div>
     <div className="writer-title"><h1>{q.title}</h1><div className="inline">
       <Badge tone={essay.mode==='test'?'gold':'green'}>{essay.mode==='test'?'Kiểm tra độc lập':'Luyện có AI'}</Badge>
       {remaining!==null && !submitted && <span className="timer">{Math.floor(remaining/60)}:{String(remaining%60).padStart(2,'0')}</span>}
-      {essay.assessmentSession && <Link to="/assessment">Hai phần kiểm tra</Link>}
+      {essay.assessmentSession && essay.assessmentSession.essays.length>1 &&
+        <nav className="exam-task-switch" aria-label="Chuyển phần thi">
+          {essay.assessmentSession.essays.map(part=><button key={part.id}
+            aria-current={part.id===essay.id?'page':undefined}
+            disabled={part.id===essay.id || switching || submitting || saveState==='conflict'}
+            onClick={()=>void switchTask(part.id)}>{part.questionVersion.task}</button>)}
+        </nav>}
     </div></div>
     {endedMessage && <p role="status">{endedMessage}</p>}
     {error && <div className="notice warning" role="alert">{error}
@@ -136,20 +200,38 @@ function Editor({essay}:{essay:EditorData}) {
       <button className="button secondary" onClick={()=>resolveConflict(false)}>Dùng bản máy chủ</button>{' '}
       <button className="button" onClick={()=>resolveConflict(true)}>Giữ nội dung của tôi để lưu tiếp</button>
     </Modal>}
-    <div className="writing-layout"><div className="writing-main">
-      <section className="card prompt-card"><div className="section-title"><h3>Đề bài</h3><small>Ít nhất {min} từ</small></div>
-        <p>{q.prompt}</p>{q.imageUrl && <img src={q.imageUrl} alt={'Biểu đồ cho '+q.title} style={{maxWidth:'100%'}}/>}<small>{q.source}</small></section>
-      <EssayEditor editorRef={editor} text={text} outline={outline} locked={locked || submitting} outlineOpen={outlineOpen} versionNumber={latest?.versionNo || 1}
-        wordCount={count} minimumWords={min} onTextChange={setText} onOutlineChange={setOutline} onToggleOutline={()=>setOutlineOpen(b=>!b)} onSelectionChange={setSelection}/>
+    <div className={q.task==='Task 1'?'writing-layout task-one-layout':'writing-layout'}><div className="writing-reference">
+      {q.task==='Task 1' ? <TaskOnePrompt question={q} practice={essay.mode==='practice'} editor={editor}/> :
+      <details className="card reference-card" open={!window.matchMedia('(max-width: 900px)').matches}>
+        <summary><BookOpen size={18}/>Đề bài <small>Ít nhất {min} từ</small><ChevronDown size={16}/></summary>
+        <div className="reference-prompt"><p>{q.prompt}</p>{q.imageUrl && <img src={q.imageUrl} alt={'Hình minh họa cho '+q.title}/>}<small>{q.source}</small>
+          {essay.mode==='practice' && <SampleAnswer versionId={q.id}/>}
+        </div>
+      </details>}
+      <details ref={feedback} className="card reference-card" open={q.task!=='Task 1' && !window.matchMedia('(max-width: 900px)').matches}>
+        <summary><MessageSquare size={18}/>Phản hồi AI<ChevronDown size={16}/></summary>
+        <FeedbackPanel essayId={essay.id} revision={draft.revision} askRequest={askRequest} selectedText={selection?.text} dirty={dirty}
+          capturePassage={requestKey=>{if(selection)anchors.current.set(requestKey,{...selection});}}
+          attachPassage={(requestKey,jobId)=>{const anchor=anchors.current.get(requestKey);if(anchor){anchors.current.set(jobId,anchor);anchors.current.delete(requestKey);}}}
+          onReturn={returnToPassage} locked={(essay.mode==='test'&&!submitted) || (!essay.writable && !latest)}
+          essayVersionId={locked?latest?.id:undefined}/>
+        {passageNotice && <p className="passage-notice" role="status">{passageNotice}</p>}
+      </details>
+    </div><div className="writing-main">
+      <EssayEditor editorRef={editor} text={text} outline={outline} locked={locked || submitting || switching} outlineOpen={outlineOpen} versionNumber={latest?.versionNo || 1}
+        onAsk={selection && !(essay.mode==='test'&&!submitted) && (essay.writable || latest) ? ()=>{
+          setAskRequest(n=>n+1);
+          if(feedback.current){feedback.current.open=true;feedback.current.querySelector('summary')?.focus();}
+        } : undefined}
+        wordCount={count} minimumWords={min} onTextChange={changeText} onOutlineChange={setOutline} onToggleOutline={()=>setOutlineOpen(b=>!b)} onSelectionChange={setSelection}/>
       <div className="writer-actions">
         {latest && essay.writable && essay.mode==='practice' && locked && <button className="button secondary" onClick={()=>setEditing(true)}>Sửa thành V{latest.versionNo+1}</button>}
         {!locked && <><button className="button secondary" disabled={!dirty || submitting || saveState==='conflict'} onClick={()=>void save().catch(()=>{})}><Save size={16}/> Lưu nháp</button>
-          <button className="button" disabled={submitting || saveState==='conflict' || (!text.trim()&&!essay.assessmentSession) || (!dirty&&latest?.draftRevision===draft.revision&&!essay.assessmentSession)}
+          <button className="button" disabled={submitting || switching || saveState==='conflict' || (!text.trim()&&!essay.assessmentSession) || (!dirty&&latest?.draftRevision===draft.revision&&!essay.assessmentSession)}
             onClick={()=>setConfirm(true)}><Send size={16}/>{essay.assessmentSession?'Nộp cả phiên kiểm tra':'Nộp bài'}</button></>}
       </div>
       {latest && <><EvaluationPanel key={latest.id} essayVersionId={latest.id}/><Link className="text-link" to="/reviews">Gửi phiên bản cho giảng viên</Link></>}
-    </div><FeedbackPanel essayId={essay.id} revision={draft.revision} selectedText={selection} dirty={dirty} locked={(essay.mode==='test'&&!submitted) || (!essay.writable && !latest)}
-      essayVersionId={locked?latest?.id:undefined}/></div>
+    </div></div>
     {confirm && <Modal title={essay.assessmentSession?'Chốt tất cả Task trong phiên?':'Chốt phiên bản bài viết?'} onClose={()=>{if(!submitting)setConfirm(false);}}>
       <p>{q.task} · {count} từ. Máy chủ sẽ lưu bản đã nộp để bạn có thể xem lại.</p>
       {essay.assessmentSession && <p>Các Task khác sẽ được chốt theo bản nháp đã lưu trên máy chủ.</p>}

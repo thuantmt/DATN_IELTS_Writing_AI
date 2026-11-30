@@ -2,6 +2,7 @@ model Product {
   id String @id @default(cuid())
   kind String @unique
   title String @db.LongText
+  priceVnd Int
   credits Int
   durationDays Int?
   task String?
@@ -23,7 +24,20 @@ model CourseGroup {
   @@map("course_groups")
 }
 
+model PaymentMethod {
+  id String @id
+  label String
+  enabled Boolean @default(true)
+  orders Order[]
+  @@map("payment_methods")
+}
+
 model Order {
+  contactName String?
+  contactEmail String? @db.VarChar(254)
+  amountVnd Int?
+  paymentMethodId String?
+  paymentMethod PaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
   id String @id @default(cuid())
   learnerId String
   learner User @relation("OrderBuyer", fields: [learnerId], references: [id])

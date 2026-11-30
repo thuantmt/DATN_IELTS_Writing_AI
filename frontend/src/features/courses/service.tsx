@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../shared/api/client";
 export type Person = { id: string; displayName: string };
+export type PaymentMethod = { id: string; label: string };
 export type Product = {
+  priceVnd: number;
+  groupId: string | null;
   id: string;
   kind: "course" | "single";
   title: string;
@@ -14,7 +17,12 @@ export type Product = {
     _count: { assignments: number };
   } | null;
 };
+export const formatPrice = (amount: number) => amount.toLocaleString("vi-VN") + " ₫";
 export type Order = {
+  contactName: string | null;
+  contactEmail: string | null;
+  amountVnd: number | null;
+  paymentMethod: PaymentMethod | null;
   id: string;
   title: string;
   kind: string;

@@ -51,7 +51,18 @@ export class EssaysService implements OnModuleInit, OnModuleDestroy {
   async detail(id:string, learnerId:string) {
     await this.closeExpired(learnerId);
     const result = await this.db.essay.findFirst({where:{id,learnerId},
-      select:{...summary,questionVersion:{select:questionDetails},draft:true}});
+      select:{
+        ...summary, questionVersion:{select:questionDetails}, draft:true,
+        assessmentSession:{select:{
+          ...summary.assessmentSession.select,
+          essays:{
+            where:{learnerId},
+            select:{id:true,questionVersion:{select:{task:true}}},
+            orderBy:{questionVersion:{task:'asc'}},
+          },
+        }},
+      },
+    });
     if (!result) throw notFound();
     const activeAccess = await hasQuestionAccess(this.db, result.questionVersion, learnerId);
     const questionVersion=activeAccess ? result.questionVersion : {...result.questionVersion,

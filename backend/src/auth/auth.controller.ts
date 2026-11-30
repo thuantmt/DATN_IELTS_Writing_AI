@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import nodemailer from "nodemailer";
 import { PrismaService } from "../prisma.service";
 import { CurrentUser, Principal, Roles } from "./access";
+import { accountProfile } from "./account-profile";
 import { appOrigin,cookieSecure,userFields } from "./session.middleware";
 import { digest,displayNameOf,emailOf,hashPassword,newPassword,secret,verifyPassword } from "./password";
 
@@ -49,6 +50,9 @@ export class AuthController {
     return {id:user.id};
   }
   @Roles() @Get("me") me(@CurrentUser() user:Principal) {return user;}
+  @Roles() @Get("me/profile") profile(@CurrentUser() user:Principal) {
+    return accountProfile(this.db,user.id);
+  }
   @Roles() @HttpCode(200) @Post("auth/logout")
   async logout(@Req() req:Request,@Res({passthrough:true}) res:Response) {
     await this.db.session.deleteMany({where:{id:req.sessionId!}});

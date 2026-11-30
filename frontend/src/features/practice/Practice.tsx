@@ -1,5 +1,5 @@
-import { useCallback, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Search,
   ArrowUpRight,
@@ -13,17 +13,49 @@ import { useSession } from "../../shared/api/session";
 import { skillsForTask } from "../../shared/domain/writingSkills";
 import { allPages, errorMessage, LoadState, useResource, type Question, type QuestionDetail } from "./api";
 import { Badge, Heading, Empty, Modal } from "../../shared/components/ui";
+import { SampleAnswer } from "./SampleAnswer";
+import { sampleAnswers } from "./sampleAnswers";
 const loadDetail = (id:string) => api<QuestionDetail>("/questions/"+encodeURIComponent(id));
 export default function Practice() {
   const { user } = useSession();
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const selected = params.get("question");
-  const [skill,setSkill] = useState("");
+  const skill = params.get("skill") || "";
+  const task = params.get("task") || "Tất cả";
+  const search = params.get("search") || "";
+  const topic = params.get("topic") || "Tất cả chủ đề";
+  function updateFilters(changes: Record<string,string>) {
+    const next = new URLSearchParams(params);
+    for (const [key,value] of Object.entries(changes)) {
+      if (value) next.set(key,value); else next.delete(key);
+    }
+    setParams(next,{replace:true});
+  }
+  const fromList = location.state?.catalogPreview === true;
+  useEffect(() => {
+    if (!selected || fromList) return;
+    // Give a shared preview the same Back destination as one opened from a card.
+    const list = new URLSearchParams(location.search);
+    list.delete("question");
+    async function openSharedPreview() {
+      await navigate({pathname:"/practice",search:list.toString()}, {replace:true});
+      await navigate({pathname:"/practice",search:location.search}, {state:{catalogPreview:true}});
+    }
+    void openSharedPreview();
+  }, [selected, fromList, navigate, location.search]);
   const loadQuestions = useCallback(() => allPages<Question>(skill ? "/questions?skill="+encodeURIComponent(skill) : "/questions"),[skill]);
   const {value:questions, ...loading} = useResource((user?.id || "guest")+":"+skill, loadQuestions);
-  const [task, setTask] = useState("Tất cả");
-  const [search, setSearch] = useState("");
-  const [topic, setTopic] = useState("Tất cả chủ đề");
+  const scrollKey = "writepath:catalog-scroll:" + location.key;
+  useLayoutEffect(() => {
+    if (!questions || selected) return;
+    const y = sessionStorage.getItem(scrollKey);
+    if (y === null) return;
+    // Restore after the dialog releases focus and the filtered cards are laid out.
+    const frame=requestAnimationFrame(()=>window.scrollTo(0,Number(y)));
+    return ()=>cancelAnimationFrame(frame);
+  },[questions,selected,scrollKey]);
   if (!questions) return <LoadState {...loading}/>;
   const list = questions.filter(
     (q) =>
@@ -33,28 +65,16 @@ export default function Practice() {
   );
   return (
     <>
-      <Heading
-        eyebrow="THƯ VIỆN ĐỀ"
-        title="Một chủ đề mới. Một góc nhìn mới."
-        description="Chọn đề phù hợp, mở trang viết và bắt đầu bằng ý tưởng của bạn."
-      />
-      <div className="practice-banner">
-        <BookOpen />
-        <div>
-          <strong>IELTS Academic Writing</strong>
-          <p>Đề luyện viết tự biên soạn · Task 1 và Task 2</p>
-        </div>
-        <Badge>Kho đề luyện tập</Badge>
-      </div>
+      <Heading title="Kho đề luyện viết" description="IELTS Academic Writing · Chọn dạng bài, kỹ năng hoặc chủ đề để luyện tập."/>
       <div className="toolbar">
         <div className="tabs">
           {["Tất cả", "Task 1", "Task 2"].map((t) => (
             <button
               className={task === t ? "selected" : ""}
+              aria-pressed={task === t}
               key={t}
               onClick={() => {
-                setTask(t);
-                if (!skillsForTask(t).some(([code]) => code === skill)) setSkill("");
+                updateFilters({task:t==="Tất cả"?"":t,skill:skillsForTask(t).some(([code])=>code===skill)?skill:""});
               }}
             >
               {t}
@@ -67,11 +87,11 @@ export default function Practice() {
             aria-label="Tìm đề luyện"
             placeholder="Tìm theo tên, dạng bài…"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => updateFilters({search:e.target.value})}
           />
         </div>
         <label className="select-wrap">
-          <select aria-label="Lọc kỹ năng" value={skill} onChange={e=>setSkill(e.target.value)}>
+          <select aria-label="Lọc kỹ năng" value={skill} onChange={e=>updateFilters({skill:e.target.value})}>
             <option value="">Tất cả kỹ năng</option>
             {skillsForTask(task).map(([code,name])=><option value={code} key={code}>{code} · {name}</option>)}
           </select>
@@ -81,7 +101,7 @@ export default function Practice() {
           <select
             aria-label="Lọc chủ đề"
             value={topic}
-            onChange={(e) => setTopic(e.target.value)}
+            onChange={(e) => updateFilters({topic:e.target.value==="Tất cả chủ đề"?"":e.target.value})}
           >
             {[
               "Tất cả chủ đề",
@@ -92,44 +112,29 @@ export default function Practice() {
           </select>
         </label>
       </div>
-      <p className="small muted">{list.length} đề phù hợp</p>
+      <p className="small muted" role="status">{list.length} đề phù hợp</p>
       <div className="question-grid">
-        {list.map((q, i) => {
+        {list.map((q) => {
           const locked = !q.accessible;
           return (
             <article className="card question-card" key={q.id}>
-              <div className={"question-cover cover-" + (i % 4)}>
-                <span className="question-number">0{i + 1}</span>
-                {q.task === "Task 1" ? (
-                  <span className="mini-bars">
-                    <i />
-                    <i />
-                    <i />
-                    <i />
-                  </span>
-                ) : (
-                  <span className="question-letter">
-                    Aa<span>writing practice</span>
-                  </span>
-                )}
-                <Badge tone={q.premium ? "gold" : "white"}>
-                  {q.premium ? "Trong khóa" : "Miễn phí"}
-                </Badge>
-              </div>
               <div className="question-body">
-                <div className="inline">
-                  <Badge tone="neutral">{q.task}</Badge>
-                  <span className="small muted">{q.type}</span>
+                <div className="library-card-head">
+                  <span className="library-task"><BookOpen size={16}/>{q.task}</span>
+                  <Badge tone={q.premium ? "gold" : "neutral"}>{q.premium ? "Trong khóa" : "Miễn phí"}</Badge>
                 </div>
+                <span className="small muted">{q.type}</span>
                 <h3>{q.title}</h3>
-                <p>{q.topic}</p>
+                <p>{q.topic}{sampleAnswers[q.id] && <strong className="sample-label"> · Có bài mẫu</strong>}</p>
                 <div className="question-footer">
                   <span>
                     <Clock3 size={14} />
                     {q.task === "Task 1" ? "20" : "40"} phút
                   </span>
                   <Link
-                    to={locked ? (user ? "/courses" : "/login") : `/practice?question=${q.questionId}`}
+                    to={locked ? (user ? "/courses" : "/login") : {pathname:"/practice", search:new URLSearchParams([...params,["question",q.questionId]]).toString()}}
+                    state={locked ? undefined : {catalogPreview:true}}
+                    onClick={()=>sessionStorage.setItem(scrollKey,String(window.scrollY))}
                     className="text-link"
                   >
                     {locked ? (
@@ -149,7 +154,7 @@ export default function Practice() {
           );
         })}
       </div>
-      {selected && <QuestionPreview id={selected} onClose={()=>setParams({})}/>}
+      {selected && fromList && <QuestionPreview key={selected} id={selected} onClose={()=>navigate(-1)}/>}
       {!list.length && (
         <Empty
           title="Chưa có đề phù hợp"
@@ -165,15 +170,25 @@ function QuestionPreview({id,onClose}:{id:string;onClose:()=>void}) {
   const {value:q,...loading}=useResource(id,loadDetail);
   const {user}=useSession();
   const navigate=useNavigate();
+  const {search}=useLocation();
   const [busy,setBusy]=useState(false);
+  const starting=useRef(false);
+  const mounted=useRef(true);
+  useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
   const [error,setError]=useState("");
   async function start() {
-    if (!q || busy) return;
+    if (!q || starting.current) return;
+    starting.current=true;
     setBusy(true); setError("");
     try {
       const attempt=await api<{id:string}>("/essays",{method:"POST",body:{questionVersionId:q.id,mode:"practice"}});
-      navigate("/write/"+attempt.id);
-    } catch(e){setError(errorMessage(e));setBusy(false);}
+      if(mounted.current) {
+        const filters=new URLSearchParams(search);
+        filters.delete("question");
+        const catalogPath="/practice"+(filters.size?"?"+filters:"");
+        navigate("/write/"+attempt.id,{replace:true,state:{catalogPath}});
+      }
+    } catch(e){starting.current=false;if(mounted.current){setError(errorMessage(e));setBusy(false);}}
   }
   return <Modal title={q?.title || "Đề luyện viết"} onClose={onClose}>
     {!q?<LoadState {...loading}/>:<>
@@ -181,6 +196,7 @@ function QuestionPreview({id,onClose}:{id:string;onClose:()=>void}) {
       {q.skills.length>0 && <p className="small muted">Kỹ năng luyện tập · {q.skills.join(", ")}</p>}
       {q.imageUrl && <img alt={"Biểu đồ cho "+q.title} src={q.imageUrl} style={{maxWidth:"100%"}}/>}
       <p className="small muted">{q.source}</p>
+      <SampleAnswer key={q.id} versionId={q.id}/>
       {user?.role==="learner" && <button className="button" onClick={start} disabled={busy}>{busy?"Đang mở…":"Bắt đầu viết"}</button>}
       {!user && <Link className="button" to={"/login?next="+encodeURIComponent("/practice?question="+id)}>Đăng nhập để viết</Link>}
       {error && <p role="alert">{error}</p>}

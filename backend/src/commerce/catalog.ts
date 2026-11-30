@@ -11,12 +11,13 @@ export async function seedCommerce(db: PrismaClient) {
     await tx.product.upsert({
       where: { kind: "single" },
       update: {},
-      create: { kind: "single", title: "Một lượt chấm lẻ", credits: 1 },
+      create: { priceVnd: 50000, kind: "single", title: "Một lượt chấm lẻ", credits: 1 },
     });
     await tx.product.upsert({
       where: { kind: "course" },
       update: {},
       create: {
+        priceVnd: 499000,
         kind: "course",
         title: "Writing Foundation",
         credits: 2,

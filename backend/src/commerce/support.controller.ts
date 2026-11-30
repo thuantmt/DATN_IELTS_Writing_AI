@@ -1,9 +1,11 @@
-import { BadRequestException, Body, Controller, Get, Param, Post, Res } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Headers, Param, Post, Res } from "@nestjs/common";
+import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import type { Response } from "express";
+import { notifyAdmins } from "./notifications";
 import { CurrentUser, Roles } from "../auth/access";
 import { PrismaService } from "../prisma.service";
-import { Actor, Input, optionalText, person, stringField, unavailable } from "./common";
+import { Actor, Input, keyField, lockOwner, optionalText, person, stringField, unavailable } from "./common";
 
 const ticketFields = {
   id:true, text:true, userId:true, createdAt:true, status:true, questionId:true, jobId:true,
@@ -58,18 +60,27 @@ export class SupportController {
   list(@CurrentUser() actor:Actor) {
     return this.db.supportTicket.findMany({where:actor.role==="admin"?{}:{userId:actor.id},
       orderBy:{createdAt:"desc"},select:ticketFields});
+
   }
 
   @Post("support-tickets")
-  create(@CurrentUser() actor:Actor,@Body() body:Input) {
+  create(@CurrentUser() actor:Actor,@Body() body:Input,@Headers("idempotency-key") key?:string) {
     const text=stringField(body?.text,"Mô tả lỗi",5000);
     const questionId=optionalText(body.questionId,"Đề liên quan"),jobId=optionalText(body.jobId,"Yêu cầu AI");
     const attachment=parseScreenshot(body.attachment);
+    const id=key ? createHash("sha256").update(JSON.stringify([actor.id,keyField(key),text,questionId,jobId,body.attachment])).digest("hex") : undefined;
     return this.db.$transaction(async tx=>{
+      if(id){
+        await lockOwner(tx,actor.id);
+        const prior=await tx.supportTicket.findUnique({where:{id},select:ticketFields});
+        if(prior) return prior;
+      }
       if(questionId && !await tx.question.findFirst({where:{id:questionId,versions:{some:reportableVersion(actor)}},select:{id:true}})) unavailable();
       if(jobId && !await tx.aiJob.findFirst({where:{id:jobId,ownerId:actor.id},select:{id:true}})) unavailable();
-      return tx.supportTicket.create({data:{text,userId:actor.id,questionId,jobId,
+      const ticket = await tx.supportTicket.create({data:{id,text,userId:actor.id,questionId,jobId,
         attachment:attachment?{create:attachment}:undefined},select:ticketFields});
+      await notifyAdmins(tx,"ticket:"+ticket.id,{kind:"support",title:"Yêu cầu hỗ trợ mới",body:text.slice(0,240),target:"/admin/support?ticket="+ticket.id});
+      return ticket;
     });
   }
 

@@ -7,7 +7,9 @@ type Job={id:string;conversationId:string|null;essayVersionId:string|null;stage:
   scoring:{criteria:{criterion:string;score:number;evidence:string;reason:string}[]}|null;
   explanation:{summary:string;priorities:{code:string;evidence:string;suggestion:string}[]}|null};
 type Chat={id:string|null;jobs:Job[]};
-type Props={essayId:string;revision:number;locked:boolean;selectedText?:string;dirty?:boolean;essayVersionId?:string};
+type Props={essayId:string;revision:number;locked:boolean;askRequest?:number;selectedText?:string;dirty?:boolean;essayVersionId?:string;
+  capturePassage?:(requestKey:string)=>void; attachPassage?:(requestKey:string,jobId:string)=>void;
+  onReturn?:(jobId:string,quote:string,sameRevision:boolean)=>void};
 const pending=(j:Job)=>["queued","processing"].includes(j.status);
 const message=(e:unknown)=>e instanceof Error?e.message:"Không nhận được phản hồi.";
 const outputErrors:Record<string,string>={
@@ -41,18 +43,21 @@ function useEvents(id:string|undefined,receive:(j:Job)=>void,fail:(m:string)=>vo
 export function FeedbackPanel(props:Props){
   if(props.locked)return <aside className="card chat-panel"><div className="chat-locked"><LockKeyhole size={30}/><h3>Tập trung vào khả năng của bạn</h3><p>Trợ giúp AI mở sau khi nộp toàn bộ phiên kiểm tra.</p></div></aside>;
   const current=props.essayVersionId?"v:"+props.essayVersionId:"d:"+props.revision;
-  return <Picker key={props.essayId+current} {...props} current={current}/>;
+  return <Picker key={props.essayId+(props.essayVersionId??"draft")} {...props} current={current}/>;
 }
 function Picker(props:Props&{current:string}){
-  const [point,setPoint]=useState(props.current),[points,setPoints]=useState<{contextKey:string;createdAt:string}[]>([]),[error,setError]=useState(""),[reload,setReload]=useState(0);
-  useEffect(()=>{let live=true;api<typeof points>("/essays/"+props.essayId+"/conversations").then(v=>{if(live){setPoints(v);setError("");}}).catch(e=>{if(live)setError(message(e));});return ()=>{live=false;};},[props.essayId,reload]);
+  const [pinned,setPinned]=useState<string|null>(null),[points,setPoints]=useState<{contextKey:string;createdAt:string}[]>([]),[error,setError]=useState(""),[reload,setReload]=useState(0);
+  const point=pinned??props.current;
+  useEffect(()=>setPinned(null),[props.askRequest]);
+  useEffect(()=>{let live=true;api<typeof points>("/essays/"+props.essayId+"/conversations").then(v=>{if(live){setPoints(v);setError("");}}).catch(e=>{if(live)setError(message(e));});return ()=>{live=false;};},[props.essayId,props.current,reload]);
   return <aside className="card chat-panel"><div className="chat-heading"><span className="small-icon"><Sparkles/></span><div><h3>Trợ lý viết của bạn</h3><span className="small muted">Góp ý theo bản viết</span></div></div>
-    <label className="field chat-context">Ngữ cảnh hội thoại<select value={point} onChange={e=>setPoint(e.target.value)}><option value={props.current}>{props.essayVersionId?"Bản nộp đang xem":"Bản nháp đã lưu · "+props.revision}</option>
+    <label className="field chat-context">Ngữ cảnh hội thoại<select value={point} onChange={e=>setPinned(e.target.value===props.current?null:e.target.value)}><option value={props.current}>{props.essayVersionId?"Bản nộp đang xem":"Bản nháp đã lưu · "+props.revision}</option>
+      {point!==props.current&&!points.some(p=>p.contextKey===point)&&<option value={point}>Bản nháp {point.slice(2)}</option>}
       {points.filter(p=>p.contextKey!==props.current).map(p=><option key={p.contextKey} value={p.contextKey}>{p.contextKey.startsWith("d:")?"Bản nháp "+p.contextKey.slice(2):"Bản nộp"} · {new Date(p.createdAt).toLocaleString("vi-VN")}</option>)}</select></label>
     {error&&<p role="alert">{error} <button className="text-link" onClick={()=>setReload(n=>n+1)}>Tải lại hội thoại</button></p>}
-    <Messages key={point} {...props} point={point} historical={point!==props.current}/></aside>;
+    <Messages key={point} {...props} point={point} pin={()=>setPinned(point)} historical={point!==props.current}/></aside>;
 }
-function Messages({essayId,point,historical,dirty,selectedText}:Props&{point:string;historical:boolean}){
+function Messages({essayId,point,historical,dirty,selectedText,capturePassage,attachPassage,onReturn,pin}:Props&{point:string;historical:boolean;pin:()=>void}){
   const [chat,setChat]=useState<Chat>({id:null,jobs:[]}),[busy,setBusy]=useState(true),[input,setInput]=useState(""),[error,setError]=useState(""),[reload,setReload]=useState(0);
   const replay=useRef({fingerprint:"",key:""}),alive=useRef(true);
   const payload=point.startsWith("v:")?{essayId,essayVersionId:point.slice(2)}:{essayId,draftRevision:Number(point.slice(2))};
@@ -66,24 +71,29 @@ function Messages({essayId,point,historical,dirty,selectedText}:Props&{point:str
   useEvents(active?.id,j=>setChat(c=>c.id===j.conversationId?{...c,jobs:c.jobs.map(v=>v.id===j.id?j:v)}:c),setError);
   async function send(text:string){
     if(disabled||!text.trim())return;setError("");setBusy(true);
+    const body={text,selectedText:selectedText||"",draftRevision:"draftRevision" in payload?payload.draftRevision:undefined};
+    const fingerprint=JSON.stringify([point,body]);
+    if(replay.current.fingerprint!==fingerprint)replay.current={fingerprint,key:crypto.randomUUID()};
+    const requestKey=replay.current.key;
+    pin();capturePassage?.(requestKey);
     try{
       const c=chat.id?chat:await api<Chat>("/conversations",{method:"POST",body:payload});
-      const body={text,selectedText:selectedText||"",draftRevision:"draftRevision" in payload?payload.draftRevision:undefined};
-      const fingerprint=JSON.stringify([point,body]);if(replay.current.fingerprint!==fingerprint)replay.current={fingerprint,key:crypto.randomUUID()};
-      const {jobId}=await api<{jobId:string}>("/conversations/"+c.id+"/messages",{method:"POST",body,headers:{"Idempotency-Key":replay.current.key}});
+      const {jobId}=await api<{jobId:string}>("/conversations/"+c.id+"/messages",{method:"POST",body,headers:{"Idempotency-Key":requestKey}});
+      attachPassage?.(requestKey,jobId);
       const job=await api<Job>("/ai/jobs/"+jobId);if(!alive.current)return;
       setChat({id:c.id,jobs:[...c.jobs.filter(j=>j.id!==job.id),job]});setInput("");replay.current={fingerprint:"",key:""};
     }catch(e){if(alive.current)setError(message(e));}finally{if(alive.current)setBusy(false);}
   }
   async function retry(j:Job){setBusy(true);try{await api("/ai/jobs/"+j.id+"/retry",{method:"POST",body:{failedStage:j.stage}});if(alive.current)setReload(n=>n+1);}catch(e){if(alive.current)setError(message(e));}finally{if(alive.current)setBusy(false);}}
-  return <><div className="chat-messages" aria-live="polite">{!busy&&!chat.jobs.length&&<div className="welcome-message"><Sparkles/><h3>Cùng làm rõ ý tưởng nhé.</h3><p>Chọn một đoạn để nhận góp ý hoặc đặt câu hỏi về cách phát triển luận điểm.</p></div>}
+  return <><div className="chat-messages" aria-live="polite" onPointerDown={()=>{if(chat.jobs.length)pin();}}>{!busy&&!chat.jobs.length&&<div className="welcome-message"><Sparkles/><h3>Cùng làm rõ ý tưởng nhé.</h3><p>Chọn một đoạn để nhận góp ý hoặc đặt câu hỏi về cách phát triển luận điểm.</p></div>}
     {chat.jobs.map(j=><div key={j.id}><div className="chat-bubble user">{j.selectedText&&<blockquote>{j.selectedText}</blockquote>}{j.question}</div>
       {(j.answer||j.partialAnswer)&&<div className="chat-bubble assistant">{j.answer||j.partialAnswer}</div>}{pending(j)&&!j.partialAnswer&&<p>Đang chuẩn bị phản hồi…</p>}
+      {onReturn&&j.selectedText&&<button className="text-link passage-return" onClick={()=>onReturn(j.id,j.selectedText!,!historical)}>Quay lại đoạn này</button>}
       {j.status==="failed"&&<p role="alert">{failure(j)} {!historical&&j.attempts<6&&<button className="text-link" disabled={disabled} onClick={()=>void retry(j)}>Thử lại</button>}</p>}</div>)}</div>
     {error&&<p role="alert">{error} <button className="text-link" onClick={()=>setReload(n=>n+1)}>Tải lại</button></p>}
     {!historical&&<><div className="chat-suggestions"><button disabled={disabled||!selectedText} onClick={()=>void send("Góp ý cách diễn đạt trong đoạn đã chọn.")}>Góp ý đoạn đã chọn</button></div>
       <form className="chat-input" onSubmit={e=>{e.preventDefault();void send(input);}}><input aria-label="Câu hỏi cho AI" placeholder="Bạn muốn cải thiện điều gì?" maxLength={3000} value={input} onChange={e=>setInput(e.target.value)}/><button disabled={disabled||!input.trim()} aria-label="Gửi câu hỏi"><Send size={17}/></button></form></>}
-    <p className="chat-disclaimer">{historical?"Hội thoại của bản viết trước.":dirty?"Đang chờ lưu bản nháp trước khi gửi câu hỏi.":"Góp ý AI không dùng lượt giảng viên."}</p></>;
+    <p className="chat-disclaimer">{historical?"Đang xem hội thoại cũ. Chọn bản nháp mới nhất để hỏi tiếp.":dirty?"Đang chờ lưu bản nháp trước khi gửi câu hỏi.":"Góp ý AI không dùng lượt giảng viên."}</p></>;
 }
 export function EvaluationPanel({essayVersionId}:{essayVersionId:string}){return <Scores key={essayVersionId} version={essayVersionId}/>;}
 function Scores({version}:{version:string}){

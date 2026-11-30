@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
@@ -14,22 +13,20 @@ import {
   Badge,
   Empty,
   Heading,
-  Modal,
   SectionTitle,
 } from "../../shared/components/ui";
 import type { Credit, Enrollment, Order, Product } from "./service";
 import {
-  Result,
   State,
   creditName,
   dateTime,
   effective,
+  formatPrice,
   orderStatus,
-  post,
-  useAction,
   loadRows,
   useResource,
 } from "./service";
+
 
 export default function Courses() {
   const {user} = useSession();
@@ -42,25 +39,15 @@ export default function Courses() {
       learner ? loadRows<Enrollment>("/me/enrollments") : [],
     ]), [user?.id || "guest"],
   );
-  const action = useAction(),
-    [choice, setChoice] = useState<{ product: Product; key: string } | null>(
-      null,
-    );
   if (!resource.data) return <State resource={resource} />;
   const [products, orders, credits, enrollments] = resource.data;
   return (
     <>
       <Heading
-        eyebrow="HỌC THEO CÁCH CỦA BẠN"
-        title="Tự luyện mỗi ngày. Có hướng dẫn khi cần."
+        eyebrow="IELTS ACADEMIC WRITING"
+        title="Khóa luyện và lượt chấm bài"
         description="Giảng viên giúp bạn nhìn sâu hơn vào bài viết với nhận xét dành cho đúng phiên bản bạn chọn."
       />
-      <div className="notice">
-        <Ticket size={18} />
-        Đơn được quản trị viên đối soát thủ công. Website chưa thu tiền trực
-        tuyến.
-      </div>
-      <Result action={action} />
       {!products.length && (
         <Empty
           title="Chưa có sản phẩm"
@@ -72,7 +59,7 @@ export default function Courses() {
           const course = p.kind === "course",
             active =
               course &&
-              enrollments.some((e) => Date.parse(e.expiresAt) > Date.now());
+              enrollments.some((e) => e.groupId === p.groupId && Date.parse(e.expiresAt) > Date.now());
           const benefits = course
             ? [
                 p.durationDays +
@@ -88,7 +75,7 @@ export default function Courses() {
               ]
             : [
                 "Một phiên bản của một Task 1 hoặc Task 2",
-                "Bốn điểm tiêu chí, dẫn chứng và gợi ý sửa",
+                "Điểm cho bốn tiêu chí, nhận xét và gợi ý sửa",
                 "Lượt lẻ không hết hạn",
                 "Không mở nhóm học hoặc đề riêng",
               ];
@@ -104,6 +91,7 @@ export default function Courses() {
                 {course ? "KHÓA CÓ HƯỚNG DẪN" : "LINH HOẠT"}
               </Badge>
               <h2>{p.title}</h2>
+              <div className="price">{formatPrice(p.priceVnd)} <span>/ {course ? "khóa" : "lượt"}</span></div>
               <p>
                 {course
                   ? "Một lộ trình Task 2, từ phát triển ý đến hoàn thiện bài viết."
@@ -122,15 +110,13 @@ export default function Courses() {
                   Vào khóa của tôi <ArrowRight size={16} />
                 </Link>
               ) : (
-                <button
-                  className="button full"
-                  onClick={() =>
-                    setChoice({ product: p, key: crypto.randomUUID() })
-                  }
-                >
-                  {course ? "Đăng ký khóa" : "Đặt lượt chấm"}{" "}
+                <Link className="button full" to={`/checkout/${p.id}`}>
+                  {course ? "Mua khóa học" : "Mua lượt chấm"}{" "}
                   <ArrowRight size={16} />
-                </button>
+                </Link>
+              )}
+              {learner && !course && credits.some(c => c.kind === "single" && c.remaining > 0 && effective(c)) && (
+                <Link className="text-link" to="/reviews">Dùng lượt để gửi bài chấm</Link>
               )}
               {learner && <small>
                 {creditName(p.kind)} còn hiệu lực:{" "}
@@ -164,7 +150,13 @@ export default function Courses() {
         </div>
       </div>
       {learner && <SectionTitle title="Lịch sử đơn" />}
-      {!learner ? null : orders.length === 0 ? (
+      {learner && <OrderTable orders={orders}/>}
+    </>
+  );
+}
+
+function OrderTable({orders}:{orders:Order[]}) {
+  return orders.length === 0 ? (
         <p>Bạn chưa có đơn nào.</p>
       ) : (
         <div className="card table-scroll">
@@ -174,7 +166,8 @@ export default function Courses() {
                 <th>Sản phẩm</th>
                 <th>Mã đơn</th>
                 <th>Ngày tạo</th>
-                <th>Kết quả đối soát</th>
+                <th>Thanh toán</th>
+                <th>Trạng thái</th>
               </tr>
             </thead>
             <tbody>
@@ -187,8 +180,11 @@ export default function Courses() {
                       {o.durationDays ? " · " + o.durationDays + " ngày" : ""}
                     </small>
                   </td>
-                  <td>{o.id}</td>
+                  <td><Link to={`/orders/${o.id}`}>{o.id}</Link></td>
                   <td>{dateTime(o.createdAt)}</td>
+                  <td>{o.amountVnd != null ? formatPrice(o.amountVnd) : "—"}
+                    <small>{o.paymentMethod?.label}</small>
+                  </td>
                   <td>
                     <Badge>{orderStatus[o.status]}</Badge>
                     <small>
@@ -200,41 +196,11 @@ export default function Courses() {
             </tbody>
           </table>
         </div>
-      )}
-      {choice && (
-        <Modal
-          title={"Xác nhận đặt " + choice.product.title}
-          onClose={() => setChoice(null)}
-        >
-          <p>
-            {choice.product.credits} lượt
-            {choice.product.durationDays
-              ? " · " +
-                choice.product.durationDays +
-                " ngày kể từ khi đơn được xác nhận"
-              : ""}
-            . Bạn có thể theo dõi kết quả ở lịch sử đơn.
-          </p>
-          <Result action={action} />
-          <button
-            className="button"
-            disabled={action.busy}
-            onClick={() =>
-              action.run(
-                () =>
-                  post("/orders", { productId: choice.product.id }, choice.key),
-                () => {
-                  setChoice(null);
-                  resource.reload();
-                },
-                "Đã gửi đơn chờ đối soát.",
-              )
-            }
-          >
-            Tạo đơn chờ đối soát
-          </button>
-        </Modal>
-      )}
-    </>
-  );
+      );
+}
+
+export function PurchaseHistory(){
+  const resource=useResource(()=>loadRows<Order>("/orders"));
+  if(!resource.data) return <State resource={resource}/>;
+  return <><Link to="/account">Tài khoản của tôi</Link><Heading title="Lịch sử mua hàng"/><OrderTable orders={resource.data}/></>;
 }
