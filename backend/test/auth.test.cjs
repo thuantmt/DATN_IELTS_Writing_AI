@@ -73,7 +73,7 @@ test("SMTP local delivers an expiring single-use link and changing the password 
     const raw=inbox.at(-1);
     const body=raw.split(/\r?\n\r?\n/).slice(1).join("\n\n");
     const text=/Content-Transfer-Encoding: base64/i.test(raw)?Buffer.from(body,"base64").toString("utf8"):body.replace(/=\r?\n/g,"").replace(/=3D/gi,"=");
-    const token=text.match(/#\/reset-password\?token=([a-f0-9]{64})/);
+    const token=text.match(/https?:\/\/[^\s#?]+\/reset-password\?token=([a-f0-9]{64})/);
     assert.ok(token,"expected a one-use link in the delivered message");return token[1];
   }
   const newPassword=randomUUID();

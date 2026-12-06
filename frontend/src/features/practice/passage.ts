@@ -1,5 +1,16 @@
 ﻿export type Passage = { start: number; end: number; text: string };
 
+export const textareaText = (text: string) => text.replace(/\r\n?/g, '\n');
+
+export function sourcePassage(source: string, selection: Passage): Passage {
+  let {start,end}=selection;
+  for (const lineEnd of source.matchAll(/\r\n/g)) {
+    if (lineEnd.index<start) start++;
+    if (lineEnd.index<end) end++;
+  }
+  return {start,end,text:source.slice(start,end)};
+}
+
 // A textarea edit replaces one interval. The caret disambiguates equal text
 // on either side (for example, deleting one of two identical sentences).
 export function movePassage(passage: Passage, before: string, after: string, caret: number) {

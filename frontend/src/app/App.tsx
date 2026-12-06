@@ -109,7 +109,7 @@ export default function App() {
   const authKind=forms[path];
   if(authKind) return user && authKind!=="reset" ? <Navigate to={afterLogin(location.state?.from ?? new URLSearchParams(location.search).get("next"),user.role)} replace/> : <Auth key={authKind} kind={authKind}/>;
   if(!user && (path==="/practice" || path==="/courses")) return <div className="public-shell"><PublicHeader/><main className="main-content">{path==="/practice"?<Practice/>:<Courses/>}</main></div>;
-  if(!user) return <Navigate to="/login" replace state={{from:path+location.search}}/>;
+  if(!user) return <Navigate to="/login" replace state={{from:path+location.search+location.hash}}/>;
   const role=user.role;
   if(path==="/"&&role!=="learner") return <Navigate to={homeFor(role)} replace/>;
   const allowed=canOpen(path,role);

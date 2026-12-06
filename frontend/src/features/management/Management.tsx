@@ -238,6 +238,7 @@ export function TeacherGroup() {
 }
 export function TeacherQueue() {
   const list = useResource(() => loadRows<Review>("/review-requests"));
+  const claim = useAction();
   const [query,setQuery]=useSearchParams();
   const id=query.get("review");
   const setId=(id:string)=>setQuery(id?{review:id}:{});
@@ -247,12 +248,13 @@ export function TeacherQueue() {
       <Heading
         eyebrow="GIẢNG DẠY"
         title="Hàng chờ chấm bài"
-        description="Bài được phân công theo quyền Task của bạn."
+        description="Nhận bài lượt lẻ theo Task bạn có quyền chấm."
       />
+      <Result action={claim} />
       {!list.data.length ? (
         <Empty
-          title="Chưa có bài được giao"
-          description="Khi học viên gửi chấm và bạn được phân công, bài viết sẽ xuất hiện tại đây."
+          title="Chưa có bài trong hàng chờ"
+          description="Bài chờ nhận và bài được phân công sẽ xuất hiện tại đây."
         />
       ) : (
         <div className="card table-scroll">
@@ -277,13 +279,18 @@ export function TeacherQueue() {
                   </td>
                   <td>{r.learner.displayName}</td>
                   <td>
-                    <Badge>{reviewStatus[r.status]}</Badge>
+                    <Badge>{r.assignedTeacherId ? reviewStatus[r.status] : "Chờ nhận"}</Badge>
                   </td>
                   <td>{dateTime(r.dueAt)}</td>
                   <td>
-                    <button className="text-link" onClick={() => setId(r.id)}>
-                      Mở bài
-                    </button>
+                    {r.assignedTeacherId ? (
+                      <button className="text-link" onClick={() => setId(r.id)}>Mở bài</button>
+                    ) : (
+                      <button className="text-link" disabled={claim.busy} onClick={() => claim.run(async () => {
+                        try { await post("/review-requests/" + r.id + "/claim"); }
+                        catch (error) { list.reload(); throw error; }
+                      }, () => setId(r.id))}>Nhận chấm</button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -481,7 +488,7 @@ export function AdminReviews() {
                     <Badge>{reviewStatus[item.status]}</Badge>
                     <small>{item.reason}</small>
                   </td>
-                  <td>{item.assignedTeacher.displayName}</td>
+                  <td>{item.assignedTeacher?.displayName ?? "Chưa phân công"}</td>
                   <td>
                     {["waiting", "marking"].includes(item.status) && (
                       <>
@@ -489,7 +496,7 @@ export function AdminReviews() {
                           className="text-link"
                           onClick={() => setChosen({ item, cancel: false })}
                         >
-                          Đổi người chấm
+                          {item.assignedTeacherId ? "Đổi người chấm" : "Phân công"}
                         </button>{" "}
                         <button
                           className="text-link danger"
@@ -509,7 +516,7 @@ export function AdminReviews() {
       {chosen && (
         <Modal
           title={
-            chosen.cancel ? "Hủy yêu cầu và hoàn một lượt" : "Chuyển người chấm"
+            chosen.cancel ? "Hủy yêu cầu và hoàn một lượt" : chosen.item.assignedTeacherId ? "Chuyển người chấm" : "Phân công người chấm"
           }
           onClose={() => setChosen(null)}
         >

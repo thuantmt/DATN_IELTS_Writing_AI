@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { Clock3, Plus } from "lucide-react";
 import { api } from "../../shared/api/client";
 import { Badge, Empty, Heading, Modal } from "../../shared/components/ui";
+import { GradingWordCount } from "../../shared/components/GradingWordCount";
 import type { Credit, Review, Version } from "../courses/service";
 import {
   creditName,
@@ -18,13 +19,18 @@ import {
   useResource,
 } from "../courses/service";
 
+function teacherLabel(review: Review) {
+  return review.assignedTeacher?.displayName ??
+    (review.status === "waiting" ? "Chờ giảng viên nhận" : "Chưa có giảng viên");
+}
+
 export function Feedback({ review }: { review: Review }) {
   const f = review.evaluation;
   return (
     <>
       <Badge>{reviewStatus[review.status]}</Badge>
       <p>
-        {review.assignedTeacher.displayName} · Hạn dự kiến{" "}
+        {teacherLabel(review)} · Hạn dự kiến{" "}
         {dateTime(review.dueAt)}
       </p>
       {review.reason && <p>{review.reason}</p>}
@@ -105,6 +111,7 @@ export default function Reviews() {
     );
   const credit = eligible.find((c) => c.id === grant) || eligible[0],
     filtered = reviews.filter((r) => filter === "all" || r.status === filter);
+  const canRequest = version && version.length.wordCount >= version.length.minimumGradingWords;
   return (
     <>
       <Heading
@@ -193,7 +200,7 @@ export default function Reviews() {
                     {r.essayVersion.essay.questionVersion.title}
                     <small>
                       {r.task} · V{r.essayVersion.versionNo} ·{" "}
-                      {r.assignedTeacher.displayName}
+                      {teacherLabel(r)}
                     </small>
                   </td>
                   <td>{creditName(r.creditGrant.kind)}</td>
@@ -247,6 +254,7 @@ export default function Reviews() {
                   ))}
                 </select>
               </label>
+              {version && <GradingWordCount length={version.length} />}
               <label className="field">
                 Nguồn lượt
                 <select
@@ -267,14 +275,16 @@ export default function Reviews() {
                   ))}
                 </select>
               </label>
-              <p className="notice">
-                {version?.task} · V{version?.versionNo} · Dự kiến trả trong 48
-                giờ kể từ khi gửi. Xác nhận sẽ dùng một lượt.
-              </p>
+              {canRequest && (
+                <p className="notice">
+                  {version.task} · V{version.versionNo} · Dự kiến trả trong 48
+                  giờ kể từ khi gửi. Xác nhận sẽ dùng một lượt.
+                </p>
+              )}
               <Result action={action} />
               <button
                 className="button"
-                disabled={!credit || !version || action.busy}
+                disabled={!credit || !canRequest || action.busy}
                 onClick={() =>
                   action.run(
                     () =>

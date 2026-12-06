@@ -1,12 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { diffWordsWithSpace } from 'diff';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, LockKeyhole, Target } from 'lucide-react';
 import { api } from '../../shared/api/client';
 import { useSession } from '../../shared/api/session';
 import { Heading, Badge, Modal, Empty, DateLabel, SectionTitle } from '../../shared/components/ui';
-import { EvaluationPanel, FeedbackPanel } from '../feedback/FeedbackPanel';
-import { allPages, errorMessage, LoadState, useResource, type Attempt, type Version, type TestSession, type ProgressData } from '../practice/api';
+import { EvaluationPanel, FeedbackPanel, type ChatPassage } from '../feedback/FeedbackPanel';
+import { locateEvidence, SubmittedEssay, type EvidenceAnchor } from '../feedback/EvidencePassage';
+import { allPages, errorMessage, LoadState, useResource, type AssessmentTaskStatus, type Attempt, type Version, type TestSession, type ProgressData } from '../practice/api';
 
 const loadAttempts=()=>allPages<Attempt>('/essays');
 type ReviewVersion=Version & {text:string;issues:{code:string;evidence:string;suggestion:string}[]|null};
@@ -16,8 +17,22 @@ const loadProgress=()=>api<ProgressData>('/me/progress');
 export function History(){
   const {user}=useSession();
   const {value:attempts,...loading}=useResource(user?.id||'',loadAttempts);
-  const [view,setView]=useState<{essay:Attempt;versionId:string}|null>(null);
+  const [params,setParams]=useSearchParams();
+  const essayId=params.get('essay');
+  const versionId=params.get('version');
   if(!attempts)return <LoadState {...loading}/>;
+  const essay=attempts.find(attempt=>attempt.id===essayId && attempt.versions.some(version=>version.id===versionId));
+  function selectVersion(attemptId?:string, submittedVersionId?:string) {
+    const next=new URLSearchParams(params);
+    if(attemptId && submittedVersionId){
+      next.set('essay',attemptId);
+      next.set('version',submittedVersionId);
+    } else {
+      next.delete('essay');
+      next.delete('version');
+    }
+    setParams(next,{replace:true});
+  }
   return <>
     <Heading eyebrow="NHẬT KÝ VIẾT" title="Bản nháp và bài đã nộp" description="Bản nháp có thể sửa. Bản đã nộp được giữ nguyên để bạn nhìn lại."/>
     <SectionTitle title="Các lần làm bài"/>
@@ -31,27 +46,48 @@ export function History(){
     {!attempts.some(e=>e.versions.length) ? <Empty title="Chưa có bài đã nộp" description="Những phiên bản bạn hoàn thành sẽ xuất hiện tại đây."/> :
     <div className="card table-scroll"><table><thead><tr><th>Bài viết</th><th>Phiên bản</th><th>Ngày nộp</th><th/></tr></thead><tbody>
       {attempts.flatMap(e=>e.versions.map(v=><tr key={v.id}><td>{e.questionVersion.title}</td><td>V{v.versionNo}</td><td><DateLabel date={v.createdAt}/></td>
-        <td><button className="text-link" onClick={()=>setView({essay:e,versionId:v.id})}>Xem bài</button></td></tr>))}
+        <td><button className="text-link" onClick={()=>selectVersion(e.id,v.id)}>Xem bài</button></td></tr>))}
     </tbody></table></div>}
-    {view && <VersionView essay={view.essay} versionId={view.versionId} close={()=>setView(null)}/>}
+    {essay && versionId ? <VersionView key={versionId} essay={essay} versionId={versionId} close={()=>selectVersion()}/> :
+      (essayId || versionId) && <Modal title="Phiên bản bài viết" onClose={()=>selectVersion()}>
+        <p role="alert">Không tìm thấy phiên bản bài viết.</p>
+      </Modal>}
   </>;
 }
 
 function VersionView({essay,versionId,close}:{essay:Attempt;versionId:string;close:()=>void}){
   const {value:versions,...loading}=useResource(essay.id,loadVersions);
   const [compare,setCompare]=useState(false);
+  const [highlight,setHighlight]=useState<EvidenceAnchor>();
+  const [passageNotice,setPassageNotice]=useState('');
   const selected=versions?.find(v=>v.id===versionId),previous=versions?.find(v=>v.versionNo===(selected?.versionNo||0)-1);
   const diff=useMemo(()=>compare && selected && previous?diffWordsWithSpace(previous.text,selected.text,{timeout:150}):null,[compare,selected,previous]);
   const changedIssues=compare && previous?.issues && selected?.issues
     ?previous.issues.filter(old=>!selected.issues?.some(issue=>issue.code===old.code)):null;
-  return <Modal title={essay.questionVersion.title} onClose={close}>{!selected?<LoadState {...loading}/>:<>
-    {previous && <button className="button secondary" onClick={()=>setCompare(v=>!v)}>{compare?'Ẩn bản trước':'So sánh với V'+previous.versionNo}</button>}
+  function openPassage(anchor:EvidenceAnchor) {
+    setCompare(false);setPassageNotice('');setHighlight({...anchor});
+  }
+  function returnToChatPassage({contextKey,quote,range}:ChatPassage) {
+    const sourceVersion=versions?.find(v=>'v:'+v.id===contextKey);
+    if (sourceVersion && sourceVersion.id===selected?.id && (!range || range.contextKey===contextKey)) {
+      const anchor=locateEvidence({evidence:quote,evidenceAnchor:range ? {...range,versionId:sourceVersion.id} : undefined},sourceVersion.id,sourceVersion.text);
+      if (anchor) {openPassage(anchor);return;}
+    }
+    const original=sourceVersion ? 'bản nộp V'+sourceVersion.versionNo :
+      contextKey.startsWith('d:') ? 'bản nháp '+contextKey.slice(2) : 'bản nộp gốc';
+    setPassageNotice(`Đoạn trích thuộc ${original}. Chưa xác định được vị trí trong bài hiện tại.`);
+  }
+  return <Modal title={essay.questionVersion.title} onClose={close}>{!selected?
+    versions?<p role="alert">Không tìm thấy phiên bản bài viết.</p>:<LoadState {...loading}/>:<>
+    {previous && <button className="button secondary" onClick={()=>{setHighlight(undefined);setCompare(v=>!v);}}>{compare?'Ẩn bản trước':'So sánh với V'+previous.versionNo}</button>}
     <div className={compare?'compare-grid':''}>{compare && previous && <div><h3>V{previous.versionNo}</h3><p className="essay-text">{diff?diff.map((w,i)=>w.added?null:w.removed?<del key={i}>{w.value}</del>:w.value):previous.text}</p></div>}
-      <div><h3>V{selected.versionNo}</h3><p className="essay-text">{diff?diff.map((w,i)=>w.removed?null:w.added?<mark key={i}>{w.value}</mark>:w.value):selected.text}</p></div></div>
+      <div><h3>V{selected.versionNo}</h3>{diff ? <p className="essay-text">{diff.map((w,i)=>w.removed?null:w.added?<mark key={i}>{w.value}</mark>:w.value)}</p> :
+        <SubmittedEssay text={selected.text} highlight={highlight}/>}</div></div>
     {changedIssues && changedIssues.length>0 && <div><h3>Mã lỗi AI không còn ghi nhận ở bản sau</h3>{changedIssues.map((issue,i)=><p key={i}>{issue.code} · Dẫn chứng bản trước: “{issue.evidence}”</p>)}</div>}
-    <EvaluationPanel essayVersionId={selected.id}/>
+    <EvaluationPanel version={selected} onEvidence={openPassage}/>
     <FeedbackPanel essayId={essay.id} essayVersionId={selected.id} revision={selected.draftRevision}
-      locked={essay.mode==='test' && !essay.assessmentSession?.submittedAt}/>
+      onReturn={returnToChatPassage} locked={essay.mode==='test' && !essay.assessmentSession?.submittedAt}/>
+    {passageNotice && <p role="status">{passageNotice}</p>}
   </>}</Modal>;
 }
 
@@ -83,14 +119,29 @@ export function Assessment(){
 
 export function Progress(){
   const {user}=useSession();
-  const resource=useResource(user?.id||'',loadProgress);
-  return resource.value?<ProgressBody data={resource.value}/>:<LoadState {...resource}/>;
+  const {value,error,reload,loading}=useResource(user?.id||'',loadProgress,true);
+  const pending=value?.assessmentEvaluations.some(assessment=>assessment.tasks.some(task=>task.status==='queued' || task.status==='processing'));
+  useEffect(()=>{
+    if (!pending || loading || error) return;
+    const timer=window.setTimeout(reload,3000);
+    return ()=>window.clearTimeout(timer);
+  },[pending,loading,error,reload]);
+  return value?<ProgressBody key={user?.id} data={value} refresh={reload} refreshing={loading} refreshError={error}/>:
+    <LoadState error={error} reload={reload}/>;
 }
-function ProgressBody({data}:{data:ProgressData}){
+const assessmentTaskLabels: Record<AssessmentTaskStatus,string> = {
+  empty:'Chưa có bản nộp',short:'Bài quá ngắn để chấm',missing_source:'Đề thiếu hình hoặc dữ liệu đối chiếu',
+  unavailable:'AI chưa sẵn sàng',waiting:'Chưa gửi chấm',queued:'Đang chờ chấm',processing:'Đang chấm',
+  scored:'Đã có điểm AI',failed:'Chấm AI gặp lỗi',
+};
+function ProgressBody({data,refresh,refreshing,refreshError}:{data:ProgressData;refresh:()=>void;refreshing:boolean;refreshError?:string}){
   const [target,setTarget]=useState(data.targetBand),[language,setLanguage]=useState(data.feedbackLanguage);
   const [status,setStatus]=useState(''),[busy,setBusy]=useState(false);
   const [task,setTask]=useState('Task 2'),[mode,setMode]=useState('test'),[source,setSource]=useState('AI');
-  const points=data.points.filter(p=>p.task===task&&p.mode===mode&&p.source===source);
+  const submissions=data.submissions.filter(submission=>submission.task===task&&submission.mode===mode);
+  const points=new Map(data.points.filter(point=>point.source===source).map(point=>[point.id,point]));
+  const scoreLabel=source==='AI'?'Điểm AI':'Điểm giảng viên';
+  const bands=new Map(data.examBands.map(band=>[band.sessionId,band.estimatedBand]));
   async function save(){
     setBusy(true);setStatus('');
     try{await api('/me/preferences',{method:'PATCH',body:{targetBand:target,feedbackLanguage:language}});setStatus('Đã lưu mục tiêu và ngôn ngữ.');}
@@ -107,19 +158,45 @@ function ProgressBody({data}:{data:ProgressData}){
       <select aria-label="Task" value={task} onChange={e=>setTask(e.target.value)}><option>Task 1</option><option>Task 2</option></select>
       <select aria-label="Chế độ" value={mode} onChange={e=>setMode(e.target.value)}><option value="test">Kiểm tra độc lập</option><option value="practice">Tự luyện</option><option value="weekly">Kiểm tra tuần</option></select>
       <select aria-label="Nguồn điểm" value={source} onChange={e=>setSource(e.target.value)}><option>AI</option><option>Giảng viên</option></select></div>
-      {!points.length?<p>Chưa có kết quả phù hợp.</p>:<div className="table-scroll"><table><thead><tr><th>Bài</th>{[task==='Task 1'?'TA':'TR','CC','LR','GRA'].map(c=><th key={c}>{c}</th>)}</tr></thead><tbody>{points.map((p,i)=><tr key={p.id+i}><td>{p.title} · <DateLabel date={p.createdAt}/></td>{p.scores.map((s,j)=><td key={j}>{s.toFixed(1)}</td>)}</tr>)}</tbody></table></div>}
+      {!submissions.length?<p>Chưa có bản nộp phù hợp.</p>:
+        <div className="table-scroll"><table>
+          <thead><tr><th scope="col">Bài</th>{[task==='Task 1'?'TA':'TR','CC','LR','GRA'].map(criterion=><th scope="col" key={criterion}>{criterion}</th>)}</tr></thead>
+          <tbody>{submissions.map(submission=>{
+            const point=points.get(submission.essayId);
+            return <tr key={submission.essayId}>
+              <td>
+                <strong>{submission.title}</strong>
+                <small>Bản nộp mới nhất V{submission.latestSubmittedVersion.versionNo}</small>
+                {point && <>
+                  <small>{scoreLabel} V{point.versionNo} · Nộp ngày <DateLabel date={point.createdAt}/></small>
+                  <Link className="text-link" to={'/history?'+new URLSearchParams({essay:submission.essayId,version:point.versionId})}>
+                    Xem bản V{point.versionNo}
+                  </Link>
+                </>}
+              </td>
+              {point?point.scores.map((score,index)=><td key={index}>{score.toFixed(1)}</td>):<td colSpan={4}>Chưa có điểm</td>}
+            </tr>;
+          })}</tbody>
+        </table></div>}
       <small>{source==='AI'?'Band AI ước lượng':'Điểm giảng viên đã công bố'}</small></div>
-    <SectionTitle title="Band Writing của phiên đủ hai Task"/>
-    <div className="exam-results">{data.examBands.length ? data.examBands.map(exam =>
-      <article className="card exam-result" key={exam.sessionId}>
+    <SectionTitle title="Kết quả phiên kiểm tra hai Task" action={data.assessmentEvaluations.length>0 &&
+      <button className="text-link" onClick={refresh} disabled={refreshing}>Cập nhật kết quả</button>}/>
+    {refreshError && <p role="alert">{refreshError}</p>}
+    <div className="exam-results">{data.assessmentEvaluations.length ? data.assessmentEvaluations.map(exam=>{
+      const band=bands.get(exam.sessionId);
+      return <article className="card exam-result" key={exam.sessionId}>
         <div>
           <h3>{exam.purpose === 'entry' ? 'Kiểm tra đầu vào' : 'Kiểm tra định kỳ'} · <DateLabel date={exam.startedAt}/></h3>
-          <p><strong>Task 1</strong> · {exam.task1Title}</p>
-          <p><strong>Task 2</strong> · {exam.task2Title}</p>
+          {exam.tasks.map(task=><div key={task.essayId}>
+            <p><strong>{task.task}</strong> · {task.title} · {assessmentTaskLabels[task.status]}</p>
+            {task.versionId && <Link className="text-link" to={'/history?'+new URLSearchParams({essay:task.essayId,version:task.versionId})}>
+              Xem bản nộp {task.task}
+            </Link>}
+          </div>)}
         </div>
-        <div className="exam-band">Band Writing ước lượng (AI)<strong>{exam.estimatedBand.toFixed(1)}</strong></div>
-      </article>
-    ) : <p className="card">Chưa có phiên được đánh giá đủ hai Task.</p>}</div>
+        {band!==undefined && <div className="exam-band">Band Writing ước lượng (AI)<strong>{band.toFixed(1)}</strong></div>}
+      </article>;
+    }) : <p className="card">Chưa có phiên kiểm tra hai Task đã nộp.</p>}</div>
     <SectionTitle title="Lỗi lặp trên các đề khác nhau"/>{!data.repeatedIssues.length?<p>Chưa đủ dẫn chứng trên ít nhất hai đề khác nhau.</p>:data.repeatedIssues.map(issue=><div className="card" key={issue.code}><h3>{issue.code}</h3>{issue.examples.map(e=><p key={e.title}>{e.title} · “{e.evidence}”</p>)}</div>)}
   </>;
 }

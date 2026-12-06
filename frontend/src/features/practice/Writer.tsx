@@ -3,8 +3,8 @@ import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-rou
 import { ArrowLeft, BookOpen, Check, ChevronDown, MessageSquare, Save, Send } from 'lucide-react';
 import { api } from '../../shared/api/client';
 import { Badge, Modal } from '../../shared/components/ui';
-import { EvaluationPanel, FeedbackPanel } from '../feedback/FeedbackPanel';
-import { movePassage, type Passage } from './passage';
+import { EvaluationPanel, FeedbackPanel, type ChatPassage } from '../feedback/FeedbackPanel';
+import { movePassage, sourcePassage, textareaText, type Passage } from './passage';
 import { EssayEditor } from './EssayEditor';
 import { SampleAnswer } from './SampleAnswer';
 import { TaskOnePrompt } from './TaskOnePrompt';
@@ -39,6 +39,9 @@ function Editor({essay}:{essay:EditorData}) {
   const remaining=deadline===undefined?null:Math.max(0,Math.ceil((deadline-now)/1000));
   const latest=versions[0];
   const locked=!essay.writable || submitted || remaining===0 || (!editing && latest?.draftRevision===draft.revision);
+  const shownVersion=locked ? latest : undefined;
+  const contextKey=shownVersion ? 'v:'+shownVersion.id : 'd:'+draft.revision;
+  const showsSnapshot=text===draft.text && (!shownVersion || shownVersion.draftRevision===draft.revision);
   const dirty=text!==draft.text || outline!==draft.outline;
   const local=useRef({text,outline}),saved=useRef(draft);
   local.current={text,outline};
@@ -56,20 +59,36 @@ function Editor({essay}:{essay:EditorData}) {
   const feedback=useRef<HTMLDetailsElement>(null);
   const [askRequest,setAskRequest]=useState(0);
   const [passageNotice,setPassageNotice]=useState('');
+  const passageKey=({contextKey,range,quote}:ChatPassage)=>JSON.stringify([contextKey,range?.start,range?.end,quote]);
+  function trackPassage(passage:ChatPassage) {
+    const {range,quote}=passage;
+    if (!range || range.contextKey!==contextKey || !showsSnapshot || text.slice(range.start,range.end)!==quote) return;
+    const key=passageKey(passage);
+    if (!anchors.current.has(key)) {
+      anchors.current.set(key,{start:textareaText(text.slice(0,range.start)).length,
+        end:textareaText(text.slice(0,range.end)).length,text:textareaText(quote)});
+    }
+  }
   function changeText(next:string, caret:number) {
-    for(const anchor of new Set(anchors.current.values())) movePassage(anchor,text,next,caret);
+    const previous=textareaText(text);
+    for(const anchor of anchors.current.values()) movePassage(anchor,previous,next,caret);
     setSelection(null);setPassageNotice('');setText(next);
   }
-  function returnToPassage(jobId:string, quote:string, sameRevision:boolean) {
+  function returnToPassage(passage:ChatPassage) {
     const area=editor.current;
     if(!area)return;
-    const anchor=anchors.current.get(jobId);
-    // Old API records only contain the quotation. Resolve it only when unique
-    // and still looking at the same saved text.
-    const first=text.indexOf(quote);
-    const start=anchor ? anchor.start : sameRevision && !dirty && first===text.lastIndexOf(quote) ? first : -1;
-    if(start<0 || text.slice(start,start+quote.length)!==quote){
-      setPassageNotice('Đoạn trích đã thay đổi hoặc chưa xác định được vị trí trong bài hiện tại.');return;
+    trackPassage(passage);
+    const anchor=anchors.current.get(passageKey(passage));
+    const first=text.indexOf(passage.quote);
+    const legacyStart=!passage.range && passage.contextKey===contextKey && showsSnapshot && first>=0 &&
+      text.indexOf(passage.quote,first+1)===-1 ? textareaText(text.slice(0,first)).length : -1;
+    const start=anchor?.start ?? legacyStart;
+    const quote=textareaText(passage.quote);
+    if(start<0 || area.value.slice(start,start+quote.length)!==quote){
+      const source=versions.find(v=>'v:'+v.id===passage.contextKey);
+      const original=source ? 'bản nộp V'+source.versionNo :
+        passage.contextKey.startsWith('d:') ? 'bản nháp '+passage.contextKey.slice(2) : 'bản nộp gốc';
+      setPassageNotice(`Đoạn trích thuộc ${original}. Chưa xác định được vị trí trong bài hiện tại.`);return;
     }
     setPassageNotice('');
     if(window.matchMedia('(max-width: 900px)').matches && feedback.current)feedback.current.open=false;
@@ -168,7 +187,7 @@ function Editor({essay}:{essay:EditorData}) {
       }
     } catch(e){setError(errorMessage(e));} finally{setConfirm(false);setSubmitting(false);}
   }
-  const count=text.trim().split(/\s+/).filter(Boolean).length;
+  const count=text.match(/\S+/gu)?.length ?? 0;
   const min=q.task==='Task 1'?150:250;
   const saveLabel=saveState==='saving'?'Đang lưu…':saveState==='conflict'?'Xung đột bản nháp':saveState==='error'?'Lưu chưa thành công':dirty?'Có thay đổi chưa lưu':'Đã lưu';
   return <>
@@ -210,11 +229,11 @@ function Editor({essay}:{essay:EditorData}) {
       </details>}
       <details ref={feedback} className="card reference-card" open={q.task!=='Task 1' && !window.matchMedia('(max-width: 900px)').matches}>
         <summary><MessageSquare size={18}/>Phản hồi AI<ChevronDown size={16}/></summary>
-        <FeedbackPanel essayId={essay.id} revision={draft.revision} askRequest={askRequest} selectedText={selection?.text} dirty={dirty}
-          capturePassage={requestKey=>{if(selection)anchors.current.set(requestKey,{...selection});}}
-          attachPassage={(requestKey,jobId)=>{const anchor=anchors.current.get(requestKey);if(anchor){anchors.current.set(jobId,anchor);anchors.current.delete(requestKey);}}}
+        <FeedbackPanel essayId={essay.id} revision={draft.revision} askRequest={askRequest}
+          selection={selection && showsSnapshot ? sourcePassage(text,selection) : undefined} dirty={dirty}
+          onTrack={trackPassage}
           onReturn={returnToPassage} locked={(essay.mode==='test'&&!submitted) || (!essay.writable && !latest)}
-          essayVersionId={locked?latest?.id:undefined}/>
+          essayVersionId={shownVersion?.id}/>
         {passageNotice && <p className="passage-notice" role="status">{passageNotice}</p>}
       </details>
     </div><div className="writing-main">
@@ -230,7 +249,7 @@ function Editor({essay}:{essay:EditorData}) {
           <button className="button" disabled={submitting || switching || saveState==='conflict' || (!text.trim()&&!essay.assessmentSession) || (!dirty&&latest?.draftRevision===draft.revision&&!essay.assessmentSession)}
             onClick={()=>setConfirm(true)}><Send size={16}/>{essay.assessmentSession?'Nộp cả phiên kiểm tra':'Nộp bài'}</button></>}
       </div>
-      {latest && <><EvaluationPanel key={latest.id} essayVersionId={latest.id}/><Link className="text-link" to="/reviews">Gửi phiên bản cho giảng viên</Link></>}
+      {latest && <><EvaluationPanel version={latest}/><Link className="text-link" to="/reviews">Gửi phiên bản cho giảng viên</Link></>}
     </div></div>
     {confirm && <Modal title={essay.assessmentSession?'Chốt tất cả Task trong phiên?':'Chốt phiên bản bài viết?'} onClose={()=>{if(!submitting)setConfirm(false);}}>
       <p>{q.task} · {count} từ. Máy chủ sẽ lưu bản đã nộp để bạn có thể xem lại.</p>

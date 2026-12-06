@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
-const { startServer, registerLearner, api } = require("./harness.cjs");
+const { startServer, registerLearner, api, essayWithWords } = require("./harness.cjs");
 
 test("Simulated payments capture prices and issue each purchase once", async t => {
   const {url, db} = await startServer(t);
@@ -40,6 +40,116 @@ test("Simulated payments capture prices and issue each purchase once", async t =
   assert.equal(profile.enrollments[0].group.courseTitle,"Writing Foundation");
 });
 
+test("Course credits wait for the group's eligible teacher without debiting on rejection", async t => {
+  const {url,db}=await startServer(t);
+  const learner=await registerLearner(url);
+  const alternate=await registerLearner(url);
+  const teacher=await registerLearner(url);
+  await db.user.update({where:{id:alternate.id},data:{role:"teacher",permissions:{create:{task:"Task 2",mark:true}}}});
+  await db.user.update({where:{id:teacher.id},data:{role:"teacher",permissions:{create:{task:"Task 1",mark:true}}}});
+  const group=await db.courseGroup.create({data:{name:"Fixture review group",courseTitle:"Writing"}});
+  const product=await db.product.findUniqueOrThrow({where:{kind:"course"}});
+  const expiresAt=new Date(Date.now()+86_400_000);
+  const order=await db.order.create({data:{learnerId:learner.id,productId:product.id,key:randomUUID(),title:product.title,
+    kind:"course",status:"confirmed",credits:1,groupId:group.id,
+    enrollment:{create:{learnerId:learner.id,groupId:group.id,expiresAt}},
+    grant:{create:{learnerId:learner.id,kind:"course",task:"Task 2",issued:1,remaining:1,expiresAt}}},include:{grant:true}});
+  const essay=await db.essay.create({data:{learnerId:learner.id,questionVersionId:"q1-v1",mode:"practice"}});
+  const version=await db.essayVersion.create({data:{essayId:essay.id,versionNo:1,draftRevision:1,text:essayWithWords(50),contentHash:randomUUID()}});
+  const key=randomUUID();
+  const send=()=>api(url,"/review-requests",{actor:learner,method:"POST",key,
+    body:{essayVersionId:version.id,creditGrantId:order.grant.id}});
+  async function reject(reason) {
+    for(let attempt=0;attempt<2;attempt++) {
+      const response=await send();
+      assert.equal(response.status,422,JSON.stringify(response.data));
+      assert.equal(response.error.code,"COURSE_TEACHER_UNAVAILABLE");
+      assert.match(response.error.message,reason);
+      assert.match(response.error.message,/giữ nguyên/);
+    }
+    assert.equal(await db.reviewRequest.count({where:{essayVersionId:version.id}}),0);
+    assert.equal(await db.creditLedger.count({where:{grantId:order.grant.id}}),0);
+    assert.equal((await db.creditGrant.findUniqueOrThrow({where:{id:order.grant.id}})).remaining,1);
+  }
+  await reject(/chưa có giảng viên phụ trách/);
+  await db.courseGroup.update({where:{id:group.id},data:{teacherId:teacher.id}});
+  await reject(/chưa thể chấm Task 2/);
+  await db.user.update({where:{id:teacher.id},data:{active:false,permissions:{create:{task:"Task 2",mark:true}}}});
+  await reject(/chưa thể chấm Task 2/);
+  await db.user.update({where:{id:teacher.id},data:{active:true}});
+  const accepted=await send();
+  assert.equal(accepted.status,201,JSON.stringify(accepted.error));
+  assert.equal(accepted.data.assignedTeacherId,teacher.id);
+  await db.user.update({where:{id:teacher.id},data:{active:false}});
+  assert.equal((await send()).data.id,accepted.data.id);
+  assert.equal(await db.creditLedger.count({where:{grantId:order.grant.id,delta:-1}}),1);
+  assert.equal((await db.creditGrant.findUniqueOrThrow({where:{id:order.grant.id}})).remaining,0);
+});
+
+test("Single-credit queue limits claims by Task and preserves one debit through claim, transfer and refund", async t => {
+  const {url,db}=await startServer(t);
+  const [learner, first, second, wrongTask, admin]=await Promise.all(Array.from({length:5},()=>registerLearner(url)));
+  for(const [actor,task] of [[first,"Task 2"],[second,"Task 2"],[wrongTask,"Task 1"]]){
+    await db.user.update({where:{id:actor.id},data:{role:"teacher",permissions:{create:{task,mark:true}}}});
+  }
+  await db.user.update({where:{id:admin.id},data:{role:"admin"}});
+  const product=await db.product.findUniqueOrThrow({where:{kind:"single"}});
+  const order=await db.order.create({data:{learnerId:learner.id,productId:product.id,key:randomUUID(),title:product.title,
+    kind:"single",status:"confirmed",credits:2,grant:{create:{learnerId:learner.id,kind:"single",issued:2,remaining:2}}},include:{grant:true}});
+  const essay=await db.essay.create({data:{learnerId:learner.id,questionVersionId:"q1-v1",mode:"practice"}});
+  const call=(actor,path,method="GET",body,key)=>api(url,path,{actor,method,body,key});
+  const pending=[];
+  for(let n=1;n<=3;n++){
+    const v=await db.essayVersion.create({data:{essayId:essay.id,versionNo:n,draftRevision:n,text:essayWithWords(50),contentHash:randomUUID()}});
+    pending.push(v.id);
+  }
+  async function request(essayVersionId) {
+    const body={essayVersionId,creditGrantId:order.grant.id}, key=randomUUID();
+    const sent=await call(learner,"/review-requests","POST",body,key);
+    assert.equal(sent.status,201,JSON.stringify(sent.error));
+    assert.equal(sent.data.assignedTeacherId,null);
+    assert.equal(sent.data.status,"waiting");
+    assert.ok(Math.abs(Date.parse(sent.data.dueAt)-Date.now()-2*86_400_000)<5000);
+    assert.equal((await call(learner,"/review-requests","POST",body,key)).data.id,sent.data.id);
+    return "/review-requests/"+sent.data.id;
+  }
+  const path=await request(pending[0]), id=path.split("/").at(-1);
+  for(const actor of [first,second]){
+    const list=await call(actor,"/review-requests");
+    assert.equal(list.status,200);
+    assert.ok(list.data.some(review=>review.id===id && review.assignedTeacher===null));
+    assert.equal((await call(actor,path)).status,404);
+  }
+  assert.ok((await call(wrongTask,"/review-requests")).data.every(review=>review.id!==id));
+  assert.equal((await call(wrongTask,path+"/claim","POST",{})).status,404);
+  const claims=await Promise.all([first,second].map(actor=>call(actor,path+"/claim","POST",{})));
+  assert.deepEqual(claims.map(response=>response.status).sort(),[201,404]);
+  const winner=claims[0].status===201?first:second;
+  const loser=winner===first?second:first;
+  const claimed=(await call(learner,path)).data;
+  assert.equal(claimed.assignedTeacherId,winner.id);
+  assert.equal(claimed.status,"marking");
+  assert.equal((await call(winner,path+"/claim","POST",{})).data.id,id);
+  assert.equal((await call(loser,path)).status,404);
+  const feedback={scores:[6,6,6,6],note:"Fixture",suggestion:"Fixture"};
+  assert.equal((await call(loser,path+"/evaluation-draft","PUT",feedback)).status,404);
+  assert.equal((await call(winner,path+"/evaluation-draft","PUT",feedback)).status,200);
+  assert.equal((await call(admin,path+"/reassign","POST",{teacherId:loser.id,reason:"Điều phối"})).status,201);
+  assert.equal((await call(winner,path)).status,404);
+  assert.equal(await db.creditLedger.count({where:{reviewId:id,delta:-1}}),1);
+
+  const another=await request(pending[1]);
+  const assigned=await call(admin,another+"/reassign","POST",{teacherId:first.id,reason:"Phân công"});
+  assert.equal(assigned.status,201);
+  assert.equal(assigned.data.assignedTeacherId,first.id);
+  assert.equal((await call(admin,another+"/cancel","POST",{reason:"Hủy thử"})).status,201);
+  const unclaimed=await request(pending[2]);
+  for(let attempt=0;attempt<2;attempt++)
+    assert.equal((await call(admin,unclaimed+"/cancel","POST",{reason:"Hủy khi chưa có người nhận"})).status,201);
+  assert.equal((await db.creditGrant.findUniqueOrThrow({where:{id:order.grant.id}})).remaining,1);
+  assert.equal(await db.creditLedger.count({where:{grantId:order.grant.id,delta:1}}),2);
+});
+
 test("Manual orders, concurrent debit and refund, weekly receipts and publication after expiry", async (t) => {
   const { url, db } = await startServer(t);
   const learner = await registerLearner(url),
@@ -69,7 +179,7 @@ test("Manual orders, concurrent debit and refund, weekly receipts and publicatio
     );
     return res.data;
   }
-  async function version(questionVersionId = "q1-v1") {
+  async function version(questionVersionId = "q1-v1", text = essayWithWords(50,"Reliable buses can reduce congestion on busy roads.")) {
     const essay = await ok(learner, "/essays", {
       questionVersionId,
       mode: "practice",
@@ -78,7 +188,7 @@ test("Manual orders, concurrent debit and refund, weekly receipts and publicatio
       learner,
       "/essays/" + essay.id + "/draft",
       {
-        text: "Reliable buses can reduce congestion on busy roads.",
+        text,
         outline: "",
         expectedRevision: 0,
       },
@@ -174,6 +284,18 @@ test("Manual orders, concurrent debit and refund, weekly receipts and publicatio
       { essayVersionId: v.id, creditGrantId: id },
       { key },
     );
+  const short=await version("q1-v1",essayWithWords(49).replaceAll(" ","\t\n"));
+  const shortKey=randomUUID();
+  const ledgerBeforeShort=await db.creditLedger.count({where:{grantId:grant.id}});
+  for(let attempt=0;attempt<2;attempt++){
+    const blocked=await send(short,grant.id,shortKey);
+    assert.equal(blocked.status,422);
+    assert.equal(blocked.error.code,"WORD_COUNT_TOO_LOW");
+    assert.match(blocked.error.message,/49 từ.*50 từ/);
+  }
+  assert.equal(await db.reviewRequest.count({where:{essayVersionId:short.id}}),0);
+  assert.equal(await db.creditLedger.count({where:{grantId:grant.id}}),ledgerBeforeShort);
+  assert.equal((await db.creditGrant.findUniqueOrThrow({where:{id:grant.id}})).remaining,1);
   const race = await Promise.all(
     versions.map((v, i) => send(v, grant.id, keys[i])),
   );
@@ -303,7 +425,7 @@ test("Manual orders, concurrent debit and refund, weekly receipts and publicatio
   );
   const week = assignments[0],
     submit = "/assignments/" + week.id + "/submissions",
-    weekly = await version(week.questionVersionId);
+    weekly = await version(week.questionVersionId,"Short weekly submission.");
   assert.equal(
     (await request(outsider, submit, { essayVersionId: weekly.id })).status,
     404,
@@ -334,10 +456,11 @@ test("Manual orders, concurrent debit and refund, weekly receipts and publicatio
       (await request(teacher, "/essay-versions/" + weekly.id)).status,
     ),
   );
+  const reviewable=await version(week.questionVersionId);
   const active = await ok(
     learner,
     "/review-requests",
-    { essayVersionId: weekly.id, creditGrantId: courseGrant.id },
+    { essayVersionId: reviewable.id, creditGrantId: courseGrant.id },
     { key: randomUUID() },
   );
   assert.equal(active.assignedTeacherId, teacher.id);

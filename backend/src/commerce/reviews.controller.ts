@@ -13,6 +13,7 @@ import {
 import { notify } from "./notifications";
 import { CurrentUser, Roles } from "../auth/access";
 import { PrismaService } from "../prisma.service";
+import { gradingLength, requireGradableLength } from "../writing/word-count";
 import {
   Actor,
   Input,
@@ -77,6 +78,7 @@ export class ReviewsController {
       select: {
         id: true,
         versionNo: true,
+        text: true,
         essay: {
           select: {
             id: true,
@@ -92,6 +94,7 @@ export class ReviewsController {
     return rows.map((v) => ({
       id: v.id,
       versionNo: v.versionNo,
+      length: gradingLength(v.text, v.essay.questionVersion.task),
       mode: v.essay.mode,
       essayId: v.essay.id,
       title: v.essay.questionVersion.title,
@@ -135,6 +138,7 @@ export class ReviewsController {
         })
       )
         conflict("Phiên bản này đã được gửi chấm.");
+      requireGradableLength(v.text);
       const task = v.essay.questionVersion.task;
       const grant = await tx.creditGrant.findFirst({
         where: { id: creditGrantId, learnerId: u.id },
@@ -151,18 +155,20 @@ export class ReviewsController {
           (!enrollment || enrollment.expiresAt <= now))
       )
         conflict("Lượt không phù hợp với Task hoặc khóa đã hết hạn.");
-      let assignedTeacherId = enrollment?.group.teacherId;
-      if (!assignedTeacherId || !(await canMark(tx, assignedTeacherId, task))) {
-        const permission = await tx.teacherPermission.findFirst({
-          where: { task, mark: true, user: { role: "teacher", active: true } },
-          orderBy: { userId: "asc" },
-        });
-        assignedTeacherId = permission?.userId;
+      let assignedTeacherId: string | null = null;
+      if (grant.kind === "course") {
+        const teacherId = enrollment?.group.teacherId;
+        if (!teacherId || !(await canMark(tx, teacherId, task))) {
+          const reason = teacherId
+            ? `Giảng viên phụ trách nhóm hiện chưa thể chấm ${task}.`
+            : "Nhóm khóa chưa có giảng viên phụ trách.";
+          throw new UnprocessableEntityException({
+            code: "COURSE_TEACHER_UNAVAILABLE",
+            message: `${reason} Lượt khóa của bạn được giữ nguyên. Hãy liên hệ bộ phận hỗ trợ.`,
+          });
+        }
+        assignedTeacherId = teacherId;
       }
-      if (!assignedTeacherId)
-        throw new UnprocessableEntityException(
-          "Chưa có giảng viên phụ trách Task này. Lượt của bạn được giữ nguyên.",
-        );
       const change = await tx.creditGrant.updateMany({
         where: {
           id: creditGrantId,
@@ -193,7 +199,8 @@ export class ReviewsController {
           reason: "review_requested",
         },
       });
-      await notify(tx,"assign:"+review.id,[assignedTeacherId],{kind:"assignment",title:"Bạn được phân công chấm bài",body:task,target:"/teacher?review="+review.id});
+      if (assignedTeacherId)
+        await notify(tx,"assign:"+review.id,[assignedTeacherId],{kind:"assignment",title:"Bạn được phân công chấm bài",body:task,target:"/teacher?review="+review.id});
       return review;
     });
   }
@@ -207,11 +214,14 @@ export class ReviewsController {
         : u.role === "learner"
           ? { learnerId: u.id }
           : {
-              assignedTeacherId: u.id,
+              OR: [
+                {assignedTeacherId:u.id},
+                {assignedTeacherId:null,status:"waiting",creditGrant:{kind:"single"}},
+              ],
               task: {
                 in: (
                   await this.db.teacherPermission.findMany({
-                    where: { userId: u.id, mark: true },
+                    where: { userId: u.id, mark: true, user:{active:true,role:"teacher"} },
                     select: { task: true },
                   })
                 ).map((p) => p.task),
@@ -264,12 +274,17 @@ export class ReviewsController {
   @Roles("teacher")
   claim(@CurrentUser() u: Actor, @Param("id") id: string) {
     return this.db.$transaction(async (tx) => {
-      const r = await marking(tx, id, u);
+      await lockReview(tx,id);
+      const row=await tx.reviewRequest.findUnique({where:{id},include:{creditGrant:{select:{kind:true}}}});
+      if (!row || !(await canMark(tx,u.id,row.task))) unavailable();
+      const {creditGrant,...r}=row;
+      const available = r.assignedTeacherId===null && r.status==="waiting" && creditGrant.kind==="single";
+      if (r.assignedTeacherId!==u.id && !available) unavailable();
       if (r.status === "marking") return r;
       if (r.status !== "waiting") conflict("Yêu cầu không còn chờ chấm.");
       return tx.reviewRequest.update({
         where: { id },
-        data: { status: "marking" },
+        data: { status: "marking", assignedTeacherId:u.id },
       });
     });
   }
@@ -366,7 +381,8 @@ export class ReviewsController {
           reason: "unable_to_assign",
         },
       });
-      await notify(tx,"cancel:"+id,[r.assignedTeacherId],{kind:"cancel",title:"Yêu cầu chấm đã được hủy",body:r.task+" · "+reason});
+      if (r.assignedTeacherId)
+        await notify(tx,"cancel:"+id,[r.assignedTeacherId],{kind:"cancel",title:"Yêu cầu chấm đã được hủy",body:r.task+" · "+reason});
       await tx.reviewEvent.create({
         data: { reviewId: id, actorId: u.id, action: "cancel", reason },
       });
@@ -403,7 +419,8 @@ export class ReviewsController {
           teacherId,
         },
       });
-      await notify(tx,"out:"+event.id,[r.assignedTeacherId],{kind:"reassigned",title:"Bài chấm đã được chuyển cho giảng viên khác",body:r.task+" · "+reason});
+      if (r.assignedTeacherId)
+        await notify(tx,"out:"+event.id,[r.assignedTeacherId],{kind:"reassigned",title:"Bài chấm đã được chuyển cho giảng viên khác",body:r.task+" · "+reason});
       await notify(tx,"in:"+event.id,[teacherId],{kind:"assignment",title:"Bạn được phân công chấm bài",body:r.task+" · "+reason,target:"/teacher?review="+id});
       return tx.reviewRequest.update({
         where: { id },

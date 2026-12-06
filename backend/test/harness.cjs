@@ -57,5 +57,10 @@ async function registerLearner(url){
   const registration=await api(url,"/auth/register",{method:"POST",body:{displayName:"Learner "+id.slice(0,8),email,password,confirmPassword:password}});
   assert.equal(registration.status,201,registration.error?.message);return login(url,email,password);
 }
-module.exports={startServer,registerLearner,login,api,port};
+function essayWithWords(count, opening = "") {
+  const words = opening.match(/\S+/gu) ?? [];
+  assert.ok(words.length <= count);
+  return words.concat(Array(count - words.length).fill("detail")).join(" ");
+}
+module.exports={startServer,registerLearner,login,api,port,essayWithWords};
 

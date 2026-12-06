@@ -165,8 +165,8 @@ model ReviewRequest {
   essayVersion EssayVersion @relation(fields: [essayVersionId], references: [id])
   creditGrantId String
   creditGrant CreditGrant @relation(fields:[creditGrantId], references:[id])
-  assignedTeacherId String
-  assignedTeacher User @relation("ReviewTeacher", fields:[assignedTeacherId], references:[id])
+  assignedTeacherId String?
+  assignedTeacher User? @relation("ReviewTeacher", fields:[assignedTeacherId], references:[id], onDelete:Restrict)
   key String
   task String
   status String @default("waiting")
@@ -179,6 +179,7 @@ model ReviewRequest {
   events ReviewEvent[]
   @@unique([learnerId, key])
   @@index([essayVersionId, status])
+  @@index([assignedTeacherId, status, task])
   @@map("review_requests")
 }
 

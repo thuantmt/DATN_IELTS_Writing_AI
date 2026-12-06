@@ -63,12 +63,11 @@ export class AiSettingsController {
   async testConfig(@Param("id") id:string,@Body() b:Record<string,unknown>){
     const c=await this.db.aiConfig.findUnique({where:{id}});
     if(!c) throw new NotFoundException("Không tìm thấy cấu hình.");
-    const provider=configured();
     const q=await this.db.questionVersion.findFirst({where:{id:requiredText(b.questionVersionId,"Cần chọn đề đã xuất bản."),status:"published"}});
     if(!q) throw new NotFoundException("Không tìm thấy đề.");
-    const ctx:Context={task:q.task,prompt:q.prompt,source:q.source,imageUrl:q.imageUrl,referenceData:q.referenceData,language:"vi",
+    const ctx:Context={task:q.task,prompt:q.prompt,source:q.source,imageUrl:q.imageUrl,referenceData:requireSource(q),language:"vi",
       tutorInstructions:c.instructions,text:requiredText(b.text,"Cần bài tham chiếu.",16000)};
-    requireSource(ctx);
+    const provider=configured();
     const terms=await this.db.taxonomyItem.findMany({where:{kind:"issue",active:true},select:{code:true}});
     if(terms.length)ctx.allowedCodes=terms.map(t=>t.code);
     try {

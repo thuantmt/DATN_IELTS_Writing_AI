@@ -1,11 +1,12 @@
 import {
   BadRequestException, ConflictException, ForbiddenException, HttpException,
-  Injectable, NotFoundException, OnModuleDestroy, OnModuleInit, UnprocessableEntityException
+  Injectable, NotFoundException, OnModuleDestroy, OnModuleInit
 } from "@nestjs/common";
 import { AiJob, Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { PrismaService } from "../prisma.service";
 import { hasQuestionAccess } from "../writing/catalog.service";
+import { gradingLength, requireGradableLength } from "../writing/word-count";
 import { configuredJob } from "./settings.controller";
 import {
   boundedEnv, callProvider, configured, Context, hash, PROMPT_VERSION, readExplanation,
@@ -16,7 +17,7 @@ const essayContext = {draft:true, questionVersion:true, assessmentSession:true, 
 type EssayContext = Prisma.EssayGetPayload<{include:typeof essayContext}>;
 export const jobView = {
   id:true, essayVersionId:true, conversationId:true, kind:true, stage:true, status:true, question:true,
-  selectedText:true, answer:true, partialAnswer:true, scoring:true, explanation:true, errorCode:true, model:true,
+  selectedText:true, selectedRange:true, answer:true, partialAnswer:true, scoring:true, explanation:true, errorCode:true, model:true,
   promptVersion:true, rubricVersion:true, createdAt:true, updatedAt:true, attempts:true,
 } as const;
 function inputJson(data: unknown): Prisma.InputJsonValue {
@@ -31,9 +32,20 @@ function context(essay:EssayContext, text:string):Context {
   return {task:q.task,prompt:q.prompt,source:q.source,referenceData:q.referenceData,imageUrl:q.imageUrl,
     text,language:essay.learner.preferences?.feedbackLanguage || "vi"};
 }
+function evaluationKey(ownerId:string,versionId:string) {
+  return {ownerId_operationKey:{ownerId,operationKey:"evaluate:"+versionId}};
+}
 function checkId(value:unknown, label:string): string {
   if (typeof value !== "string" || !value.trim() || value.length>200) throw new BadRequestException(label);
   return value;
+}
+function checkRange(value:unknown) {
+  const {start,end}=(value ?? {}) as {start?:unknown;end?:unknown};
+  if (typeof start!=="number" || typeof end!=="number" || !Number.isSafeInteger(start) ||
+      !Number.isSafeInteger(end) || start<0 || end<=start) {
+    throw new BadRequestException("Vị trí đoạn được chọn không hợp lệ.");
+  }
+  return {start,end};
 }
 function checkContext(revision:unknown, versionId:unknown) {
   if (versionId !== undefined && versionId !== null && versionId !== "") {
@@ -95,11 +107,13 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
     if (job.requestHash!==digest) throw new ConflictException("Khóa gửi đã dùng cho nội dung khác.");
     return {jobId:job.id,essayVersionId:job.essayVersionId,conversationId:job.conversationId};
   }
-  async chat(ownerId:string,id:string,body:{text?:unknown; selectedText?:unknown; draftRevision?:unknown}, key:unknown) {
+  async chat(ownerId:string,id:string,body:{text?:unknown; selectedText?:unknown; selectedRange?:unknown; draftRevision?:unknown}, key:unknown) {
     const question=body.text, selectedText=body.selectedText ?? "";
     if (typeof question!=="string" || !question.trim() || question.length>3000 || typeof selectedText!=="string" || selectedText.length>10000) throw new BadRequestException("Câu hỏi hoặc đoạn đã chọn không hợp lệ.");
     const operationKey="message:"+checkId(key,"Thiếu Idempotency-Key.");
-    const digest=hash([id,question,selectedText,body.draftRevision]);
+    const range=body.selectedRange===undefined ? undefined : checkRange(body.selectedRange);
+    const identity=[id,question,selectedText,body.draftRevision];
+    const digest=hash(range ? [...identity,range] : identity);
     return this.db.$transaction(async tx=>{
       const chat=await tx.aiConversation.findFirst({where:{id,essay:{learnerId:ownerId}},include:{essay:{include:essayContext},essayVersion:{select:{id:true,versionNo:true}}}});
       if (!chat) throw new NotFoundException("Không tìm thấy hội thoại.");
@@ -112,7 +126,10 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
       if (!await hasQuestionAccess(tx,chat.essay.questionVersion,ownerId)) throw new ForbiddenException("Quyền luyện đề này đã hết hạn.");
       if (chat.revision!==null && (chat.revision!==body.draftRevision || chat.essay.draft?.revision!==chat.revision))
         throw new ConflictException("Bản nháp đã thay đổi. Hãy gửi câu hỏi từ revision mới nhất.");
-      if (selectedText && !chat.text.includes(selectedText)) throw new BadRequestException("Đoạn được chọn không có trong bản đang hỏi.");
+      const selectionMatches=range
+        ? !!selectedText && range.end<=chat.text.length && chat.text.slice(range.start,range.end)===selectedText
+        : !selectedText || chat.text.includes(selectedText);
+      if (!selectionMatches) throw new BadRequestException("Đoạn được chọn không khớp với vị trí trong bản đang hỏi.");
       if (await tx.aiJob.count({where:{conversationId:id,status:{in:["queued","processing"]}}})) throw new ConflictException("Hội thoại còn một câu hỏi đang xử lý.");
       const ctx=context(chat.essay,chat.text);
       if (chat.essayVersion) {
@@ -131,33 +148,49 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
       ctx.history=history.reverse();
       const job=await tx.aiJob.create({data:{ownerId, operationKey, requestHash:digest, kind:"chat",stage:"chat",
         conversationId:id,essayVersionId:chat.essayVersionId, input:inputJson(ctx), ...cfg,
-        question:question.trim(),selectedText:selectedText||null,promptVersion:PROMPT_VERSION,rubricVersion:RUBRIC_VERSION}});
+        question:question.trim(),selectedText:selectedText||null,
+        selectedRange:range && {...range,contextKey:chat.contextKey},promptVersion:PROMPT_VERSION,rubricVersion:RUBRIC_VERSION}});
       return this.prior(job,digest);
     });
   }
-  async evaluation(ownerId:string,version:unknown,create:boolean) {
+  async evaluation(ownerId:string,version:unknown,create:boolean,includeLength=false) {
     const id=checkId(version,"Thiếu phiên bản bài viết.");
     const v=await this.db.essayVersion.findFirst({where:{id,essay:{learnerId:ownerId}},include:{essay:{include:essayContext}}});
     if (!v) throw new NotFoundException("Không tìm thấy bản đã nộp.");
     validateOpen(v.essay);
-    const operationKey="evaluate:"+id;
-    const where={ownerId_operationKey:{ownerId,operationKey}};
-    const existing=await this.db.aiJob.findUnique({where,select:jobView});
-    if (!create) return existing;
-    if (existing) return {jobId:existing.id,essayVersionId:id};
-    if (!v.text.trim()) throw new UnprocessableEntityException("Bài trống chưa có nội dung để đánh giá.");
-    const ctx=context(v.essay,v.text);
-    requireSource(ctx);
+    if (!create) {
+      const job=await this.db.aiJob.findUnique({where:evaluationKey(ownerId,id),select:jobView});
+      return includeLength ? {job,length:gradingLength(v.text,v.essay.questionVersion.task)} : job;
+    }
     return this.db.$transaction(async tx=>{
       await tx.$queryRaw`SELECT id FROM users WHERE id=${ownerId} FOR UPDATE`;
-      const previous=await tx.aiJob.findUnique({where,select:{id:true}});
-      if(previous) return {jobId:previous.id,essayVersionId:id};
-      await this.withinQuota(tx,ownerId);
-      const cfg=await configuredJob(tx,ctx);
-      const job=await tx.aiJob.upsert({where,update:{},create:{ownerId,operationKey,requestHash:hash(id),kind:"evaluation",
-        essayVersionId:id,input:inputJson(ctx),stage:"scoring",...cfg,promptVersion:PROMPT_VERSION,rubricVersion:RUBRIC_VERSION}});
+      const job=await this.enqueueEvaluation(tx,ownerId,id,v.essay,v.text);
       return {jobId:job.id,essayVersionId:id};
     });
+  }
+  // The caller holds the learner lock for quota checks and for manual/automatic deduplication.
+  private async enqueueEvaluation(tx:Prisma.TransactionClient,ownerId:string,id:string,essay:EssayContext,text:string) {
+    const where=evaluationKey(ownerId,id);
+    const previous=await tx.aiJob.findUnique({where,select:{id:true}});
+    if(previous) return previous;
+    requireGradableLength(text);
+    const ctx={...context(essay,text),referenceData:requireSource(essay.questionVersion)};
+    await this.withinQuota(tx,ownerId);
+    const cfg=await configuredJob(tx,ctx);
+    return tx.aiJob.create({data:{...where.ownerId_operationKey,requestHash:hash(id),kind:"evaluation",
+      essayVersionId:id,input:inputJson(ctx),stage:"scoring",...cfg,promptVersion:PROMPT_VERSION,rubricVersion:RUBRIC_VERSION},select:{id:true}});
+  }
+  async enqueueAssessmentEvaluations(tx:Prisma.TransactionClient,ownerId:string,versionIds:string[]) {
+    const versions=await tx.essayVersion.findMany({where:{id:{in:versionIds},essay:{learnerId:ownerId}},
+      include:{essay:{include:essayContext}}});
+    for (const version of versions) {
+      try {
+        await this.enqueueEvaluation(tx,ownerId,version.id,version.essay,version.text);
+      } catch (error) {
+        // An ineligible submission, unavailable configuration or exhausted quota must not undo hand-in.
+        if (!(error instanceof HttpException) || ![422,429,503].includes(error.getStatus())) throw error;
+      }
+    }
   }
   async get(ownerId:string,id:string) {
     const job=await this.db.aiJob.findFirst({where:{id,ownerId},select:jobView});
@@ -194,9 +227,10 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
       try {
         if (job.attempts>=6) throw Error("ATTEMPTS");
         const ctx=job.input as unknown as Context;
+        const scoringForProvider=job.stage==="explanation" && job.scoring ? readScoring(job.scoring,ctx) : undefined;
         let lastUpdate=0;
         const value=await callProvider(this.db,{ctx,jobId:job.id,configId:job.configId,stage:job.stage as "chat"|"scoring"|"explanation",model:job.model,base:job.providerBase,question:job.question,
-          selectedText:job.selectedText,scoring:job.scoring,promptVersion:job.promptVersion,onChunk:async answer=>{
+          selectedText:job.selectedText,scoring:scoringForProvider,promptVersion:job.promptVersion,onChunk:async answer=>{
             if (Date.now()-lastUpdate<220) return;
             lastUpdate=Date.now();
             const result=await this.db.aiJob.updateMany({where,data:{partialAnswer:answer}});
@@ -204,10 +238,10 @@ export class AiService implements OnModuleInit, OnModuleDestroy {
           }});
         const clear={lease:null,leaseUntil:null,errorCode:null,partialAnswer:null};
         if (job.stage==="scoring") {
-          const scoring=readScoring(value,ctx);
+          const scoring=readScoring(value,ctx,job.essayVersionId ?? undefined);
           await this.db.aiJob.updateMany({where,data:{...clear,scoring:inputJson(scoring),stage:"explanation",status:"queued"}});
         } else if (job.stage==="explanation") {
-          const explanation=readExplanation(value,ctx);
+          const explanation=readExplanation(value,ctx,job.essayVersionId ?? undefined);
           await this.db.aiJob.updateMany({where,data:{...clear,explanation:inputJson(explanation),status:"completed"}});
         } else {
           await this.db.aiJob.updateMany({where,data:{...clear,answer:value as string,status:"completed"}});

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Prisma, PrismaClient } from '@prisma/client';
+import { task1Reference } from './task1-reference';
 
 type PracticeQuestion = {
   id: string; task: string; title: string; type: string; topic: string;
@@ -35,6 +36,8 @@ export async function seedWriting(db: PrismaClient) {
   for (const {id, figure, ...question} of curriculum) {
     const graph = figure ? {imageUrl: chart(id + '.png'), referenceData: figure}
       : id === 'q2' || id === 'q6' ? charts[id] : undefined;
+    const reference = task1Reference({...question, id:id+'-v1', referenceData:graph?.referenceData});
+    if (reference?.status === 'needs_review') throw Error(`Task 1 fixture ${id}: ${reference.issues.join(' ')}`);
     await db.question.upsert({
       where: {id}, update: {},
       create: { id, versions: {create: {
@@ -42,7 +45,7 @@ export async function seedWriting(db: PrismaClient) {
         status: 'published', premium: ['q4', 'q5'].includes(id),
         source: graph ? 'WritePath · Hình và dữ liệu tự biên soạn để luyện viết.' : 'WritePath · Đề luyện viết tự biên soạn.',
         rights: 'Học liệu tự biên soạn cho WritePath.',
-        ...(graph || {}),
+        ...(graph && reference?.status === 'ready' ? {imageUrl:graph.imageUrl, referenceData:reference.data} : {}),
       }}},
     });
   }

@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { writingSkills } from './skills';
+import { task1Reference } from './task1-reference';
 
 type Db = Prisma.TransactionClient;
 export type QuestionScope = { questionId: string; premium: boolean };
@@ -46,6 +47,6 @@ export class CatalogService {
   async detail(questionId: string, learnerId?: string) {
     const version = await this.db.questionVersion.findFirst({where:{questionId,status:'published'},orderBy:{versionNo:'desc'},select:questionDetails});
     if (!version || !await hasQuestionAccess(this.db, version, learnerId)) throw new NotFoundException('Đề không khả dụng cho tài khoản này.');
-    return version;
+    return {...version, task1Reference:task1Reference(version)};
   }
 }

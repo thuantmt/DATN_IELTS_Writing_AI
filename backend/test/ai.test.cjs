@@ -3,24 +3,26 @@ const assert=require("node:assert/strict");
 const {createServer}=require("node:http");
 const {once}=require("node:events");
 const {randomUUID}=require("node:crypto");
-const {startServer,registerLearner,api}=require("./harness.cjs");
+const {startServer,registerLearner,api,essayWithWords}=require("./harness.cjs");
 
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const passage="Reliable buses connect residents to work.";
+const essayTextForEvaluation=essayWithWords(50,passage);
 test("Gemini grading requests four task-specific keyed scores and validates the returned evidence",async t=>{
-  const {callProvider,readScoring}=require("../dist/ai/provider");
+  const {callProvider,readScoring,readExplanation}=require("../dist/ai/provider");
   const base="https://generativelanguage.googleapis.com/v1beta/openai";
   for (const [key,value] of Object.entries({AI_BASE_URL:base,AI_MODEL:"test-model",AI_API_KEY:"test-only"})) {
     const old=process.env[key];
     t.after(()=>{if(old===undefined) delete process.env[key]; else process.env[key]=old;});
     process.env[key]=value;
   }
-  let expected, evidenceId = "S2"; 
+  let expected, evidenceId = "S4";
   t.mock.method(globalThis,"fetch",async (url,options)=>{
     assert.equal(url,base+"/chat/completions");
     const request=JSON.parse(options.body);
     const payload=JSON.parse(request.messages[1].content);
     assert.equal(payload.essayPassages.S2,passage);
+    assert.equal(payload.essayPassages.S4,passage);
     const format=request.response_format;
     if(format.json_schema.name==="writing_explanation") {
       return Response.json({choices:[{message:{content:JSON.stringify({summary:"Revise.",priorities:[{code:"development",evidence:evidenceId,suggestion:"Explain."}]})}}]});
@@ -35,15 +37,22 @@ test("Gemini grading requests four task-specific keyed scores and validates the 
   const db={aiInvocation:{create:async()=>({id:"test"}),update:async()=>({})}};
   for(const task of ["Task 1","Task 2"]){
     expected=[task==="Task 1"?"TA":"TR","CC","LR","GRA"];
-    const ctx={task,text:"First sentence. "+passage};
+    const ctx={task,text:`🚆 First sentence.\r\n  ${passage}\r\n\r\n  Before the second copy.\r\n\t${passage}   `};
+    const start=ctx.text.lastIndexOf(passage);
+    const evidenceAnchor={versionId:"submitted-version",start,end:start+passage.length};
     const result=await callProvider(db,{ctx,base,model:"test-model",stage:"scoring"});
-    assert.deepEqual(readScoring(result,ctx).criteria.map(row=>row.criterion),expected);
+    const scoring=readScoring(result,ctx,evidenceAnchor.versionId);
+    assert.deepEqual(scoring.criteria.map(row=>row.criterion),expected);
+    assert.ok(scoring.criteria.every(row=>ctx.text.slice(row.evidenceAnchor.start,row.evidenceAnchor.end)===row.evidence));
+    assert.deepEqual(scoring.criteria[1].evidenceAnchor,evidenceAnchor);
     assert.equal(result.criteria.CC.evidence,passage);
     const args={ctx,base,model:"test-model",stage:"explanation"};
-    assert.equal((await callProvider(db,args)).priorities[0].evidence,passage);
+    const explanation=readExplanation(await callProvider(db,args),ctx,evidenceAnchor.versionId);
+    assert.equal(explanation.priorities[0].evidence,passage);
+    assert.deepEqual(explanation.priorities[0].evidenceAnchor,evidenceAnchor);
     evidenceId="S999";
     await assert.rejects(callProvider(db,args),{message:"AI_OUTPUT_EVIDENCE"});
-    evidenceId="S2";
+    evidenceId="S4";
     result.criteria.CC.evidence="Invented";
     assert.throws(()=>readScoring(result,ctx),{message:"AI_OUTPUT_EVIDENCE"});
     delete result.criteria.CC;
@@ -63,11 +72,16 @@ test("Invalid scoring fields, quotations and priority codes produce safe diagnos
     assert.throws(()=>readScoring({criteria:[{...criteria[0],...patch},...criteria.slice(1)]},ctx),{message:expected});
   }
   assert.throws(()=>readExplanation({summary:"Revise.",priorities:[{code:"unknown",evidence:passage,suggestion:"Explain."}]},ctx),{message:"AI_OUTPUT_ISSUE_CODE"});
+  const spoofed={...criteria[0],evidenceAnchor:{versionId:"other-version",start:0,end:passage.length}};
+  const raw={criteria:[spoofed,...criteria.slice(1)]};
+  assert.deepEqual(readScoring(raw,ctx,"submitted-version").criteria[0].evidenceAnchor,
+    {versionId:"submitted-version",start:0,end:passage.length});
+  assert.equal(readScoring(raw,{...ctx,text:passage+" "+passage},"submitted-version").criteria[0].evidenceAnchor,undefined);
 });
-async function versionFor(s,actor){
+async function versionFor(s,actor,text=essayTextForEvaluation,questionVersionId="q1-v1"){
   const call=(path,method,body,key)=>api(s.url,path,{actor,method,body,key});
-  const essay=(await call("/essays","POST",{questionVersionId:"q1-v1",mode:"practice"})).data;
-  const draft=await call("/essays/"+essay.id+"/draft","PATCH",{text:passage,outline:"",expectedRevision:0});
+  const essay=(await call("/essays","POST",{questionVersionId,mode:"practice"})).data;
+  const draft=await call("/essays/"+essay.id+"/draft","PATCH",{text,outline:"",expectedRevision:0});
   assert.equal(draft.status,200);
   const version=await call("/essays/"+essay.id+"/versions","POST",{draftRevision:1},randomUUID());
   assert.equal(version.status,201);
@@ -93,9 +107,151 @@ test("AI test session restriction and unconfigured provider leave saved work int
   const conversation=await call("/conversations","POST",{essayId:own.essay,draftRevision:1});
   const denied=await call("/conversations/"+conversation.data.id+"/messages","POST",{text:"Help",draftRevision:1},randomUUID());
   assert.equal(denied.status,503);
-  assert.equal((await call("/essays/"+own.essay,"GET")).data.draft.text,passage);
+  assert.equal((await call("/essays/"+own.essay,"GET")).data.draft.text,essayTextForEvaluation);
   assert.equal(await s.db.aiJob.count({where:{ownerId:actor.id}}),0);
 });
+test("AI scoring rejects short submissions before creating a job and accepts 50 words for both Tasks",async t=>{
+  const provider=createServer((req,res)=>{req.resume();res.writeHead(503);res.end();});
+  provider.listen(0,"127.0.0.1");await once(provider,"listening");
+  t.after(()=>new Promise(resolve=>provider.close(resolve)));
+  const s=await startServer(t,{AI_BASE_URL:"http://127.0.0.1:"+provider.address().port+"/v1", AI_MODEL:"local", AI_API_KEY:"local-only"});
+  const actor=await registerLearner(s.url);
+  const evaluate=version=>api(s.url,"/ai/evaluations",{actor,method:"POST",body:{essayVersionId:version}});
+  for(const [question,warning] of [["q2-v1",150],["q1-v1",250]]){
+    const short=await versionFor(s,actor,essayWithWords(49).replaceAll(" "," \t\n"),question);
+    const path="/ai/evaluations?essayVersionId="+short.version;
+    assert.equal((await api(s.url,path,{actor})).data,null);
+    assert.deepEqual((await api(s.url,path+"&includeLength=true",{actor})).data,{
+      job:null,length:{wordCount:49,minimumGradingWords:50,targetWords:warning},
+    });
+    for(let attempt=0;attempt<2;attempt++){
+      const rejected=await evaluate(short.version);
+      assert.equal(rejected.status,422);
+      assert.equal(rejected.error.code,"WORD_COUNT_TOO_LOW");
+      assert.match(rejected.error.message,/49 từ.*50 từ/);
+    }
+    assert.equal(await s.db.aiJob.count({where:{essayVersionId:short.version}}),0);
+    const legacy=await s.db.aiJob.create({data:{ownerId:actor.id,essayVersionId:short.version,
+      operationKey:"evaluate:"+short.version,requestHash:"fixture",kind:"evaluation",status:"completed",
+      stage:"explanation",input:{},model:"fixture",providerBase:"fixture",promptVersion:"fixture",rubricVersion:"fixture"}});
+    assert.equal((await evaluate(short.version)).data.jobId,legacy.id);
+    assert.equal((await api(s.url,path+"&includeLength=true",{actor})).data.job.id,legacy.id);
+    for(const count of [50,warning-1,warning]){
+      const {version}=await versionFor(s,actor,essayWithWords(count),question);
+      const accepted=await evaluate(version);
+      assert.equal(accepted.status,202,JSON.stringify(accepted.error));
+      assert.equal((await evaluate(version)).data.jobId,accepted.data.jobId);
+      assert.equal(await s.db.aiJob.count({where:{essayVersionId:version}}),1);
+    }
+  }
+});
+test("Two-Task hand-in queues each eligible version once, survives restart and supports retry", async t=>{
+  let task1Unavailable=true;
+  const provider=createServer(async(req,res)=>{
+    let raw="";
+    for await(const chunk of req) raw+=chunk;
+    const body=JSON.parse(raw);
+    const content=body.messages[1].content;
+    const {task}=JSON.parse(Array.isArray(content) ? content[0].text : content);
+    const isTask1=task==="Task 1";
+    if(isTask1 && task1Unavailable){
+      res.writeHead(503,{"Content-Type":"application/json"});
+      return res.end("{}");
+    }
+    const scoring=body.messages[0].content.includes("Estimate four");
+    const result=scoring
+      ? {criteria:[isTask1?"TA":"TR","CC","LR","GRA"].map(criterion=>({criterion,score:isTask1?6:7,evidence:passage,reason:"Fixture"}))}
+      : {summary:"Fixture",priorities:[{code:"development",evidence:passage,suggestion:"Provide an example."}]};
+    res.writeHead(200,{"Content-Type":"application/json"});
+    res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(result)}}]}));
+  });
+  provider.listen(0,"127.0.0.1");await once(provider,"listening");
+  t.after(()=>new Promise(resolve=>provider.close(resolve)));
+  const s=await startServer(t,{AI_BASE_URL:"http://127.0.0.1:"+provider.address().port+"/v1",AI_MODEL:"local-assessment",AI_API_KEY:"test-only"});
+  const actor=await registerLearner(s.url);
+  const call=(path,method="GET",body)=>api(s.url,path,{actor,method,body});
+  async function prepare(purpose,task2Words=50){
+    const start=await call("/assessment-sessions","POST",{purpose});
+    assert.equal(start.status,201,JSON.stringify(start.error));
+    for(const essay of start.data.essays){
+      const saved=await call("/essays/"+essay.id+"/draft","PATCH",{expectedRevision:0,outline:"",
+        text:essayWithWords(essay.questionVersion.task==="Task 1"?50:task2Words,passage)});
+      assert.equal(saved.status,200);
+    }
+    return start.data;
+  }
+  const handIn=session=>call("/assessment-sessions/"+session.id+"/submit","POST",{});
+  const jobsFor=session=>s.db.aiJob.findMany({where:{ownerId:actor.id,kind:"evaluation",
+    essayVersion:{essay:{assessmentSessionId:session.id}}}});
+  const progress=async()=>{
+    const result=await call("/me/progress");
+    assert.equal(result.status,200);
+    return result.data;
+  };
+
+  const entry=await prepare("entry");
+  const [first,second]=await Promise.all([handIn(entry),handIn(entry)]);
+  assert.equal(first.status,201,JSON.stringify(first.error));
+  assert.equal(second.status,201,JSON.stringify(second.error));
+  assert.deepEqual(first.data.essays,second.data.essays);
+  const jobs=await jobsFor(entry);
+  assert.equal(jobs.length,2);
+  for(const essay of first.data.essays){
+    const job=jobs.find(row=>row.input.task===essay.questionVersion.task);
+    assert.equal(job.essayVersionId,essay.versions[0].id);
+    assert.equal(job.operationKey,"evaluate:"+job.essayVersionId);
+    assert.equal((await call("/ai/evaluations","POST",{essayVersionId:job.essayVersionId})).data.jobId,job.id);
+  }
+  await s.restart();
+  assert.deepEqual((await jobsFor(entry)).map(job=>job.id).sort(),jobs.map(job=>job.id).sort());
+  const failed=jobs.find(job=>job.input.task==="Task 1");
+  const completed=jobs.find(job=>job.input.task==="Task 2");
+  assert.equal((await waitFor(s,actor,failed.id,"failed")).errorCode,"AI_UNAVAILABLE");
+  await waitFor(s,actor,completed.id,"completed");
+  const partial=await progress();
+  assert.equal(partial.examBands.length,0);
+  assert.deepEqual(Object.fromEntries(partial.assessmentEvaluations[0].tasks.map(task=>[task.task,task.status])),
+    {"Task 1":"failed","Task 2":"scored"});
+  task1Unavailable=false;
+  assert.equal((await call("/ai/jobs/"+failed.id+"/retry","POST",{failedStage:"scoring"})).status,202);
+  await waitFor(s,actor,failed.id,"completed");
+  assert.deepEqual((await progress()).examBands.map(exam=>[exam.sessionId,exam.estimatedBand]),[[entry.id,6.5]]);
+
+  const expired=await prepare("periodic",49);
+  const deadline=new Date(Date.now()-1);
+  await s.db.assessmentSession.update({where:{id:expired.id},data:{deadline}});
+  const [sessions,lateSubmit]=await Promise.all([call("/assessment-sessions"),handIn(expired)]);
+  assert.equal(sessions.status,200);
+  assert.equal(lateSubmit.status,201,JSON.stringify(lateSubmit.error));
+  assert.equal(new Date(lateSubmit.data.submittedAt).getTime(),deadline.getTime());
+  assert.ok(lateSubmit.data.essays.every(essay=>essay.versions.length===1));
+  const timeoutJobs=await jobsFor(expired);
+  assert.equal(timeoutJobs.length,1);
+  assert.equal(timeoutJobs[0].input.task,"Task 1");
+  const timeoutProgress=await progress();
+  const expiredResult=timeoutProgress.assessmentEvaluations.find(exam=>exam.sessionId===expired.id);
+  assert.equal(expiredResult.tasks.find(task=>task.task==="Task 2").status,"short");
+  assert.ok(timeoutProgress.examBands.every(exam=>exam.sessionId!==expired.id));
+
+  const missingSource=await prepare("entry");
+  const task1Essay=missingSource.essays.find(essay=>essay.questionVersion.task==="Task 1");
+  const oldQuestion=await s.db.questionVersion.create({data:{question:{create:{}},versionNo:1,task:"Task 1",
+    title:"Legacy assessment question",topic:"Fixture",type:"Line",prompt:"Fixture",source:"Fixture"}});
+  await s.db.essay.update({where:{id:task1Essay.id},data:{questionVersionId:oldQuestion.id}});
+  const expiredAt=new Date(Date.now()-1);
+  await s.db.assessmentSession.update({where:{id:missingSource.id},data:{deadline:expiredAt}});
+  // Wait for the server sweeper without calling an endpoint that closes the session.
+  let swept;
+  for(let attempt=0;attempt<100 && !swept?.submittedAt;attempt++){
+    await delay(150);
+    swept=await s.db.assessmentSession.findUniqueOrThrow({where:{id:missingSource.id}});
+  }
+  assert.equal(swept.submittedAt?.getTime(),expiredAt.getTime());
+  assert.deepEqual((await jobsFor(missingSource)).map(job=>job.input.task),["Task 2"]);
+  const missingResult=(await progress()).assessmentEvaluations.find(exam=>exam.sessionId===missingSource.id);
+  assert.equal(missingResult.tasks.find(task=>task.task==="Task 1").status,"missing_source");
+});
+
 test("HTTP 200 provider output failures retain distinct causes across scoring retries",async t=>{
   const replies=[
     {finish_reason:"length",message:{content:'{"criteria":'}},
@@ -150,7 +306,8 @@ test("Persisted AI jobs retain stage 1 across failure and restart; chat stream b
   });
   provider.listen(0,"127.0.0.1");await once(provider,"listening");t.after(()=>new Promise(resolve=>provider.close(resolve)));
   const s=await startServer(t,{AI_BASE_URL:"http://127.0.0.1:"+provider.address().port+"/v1",AI_MODEL:"local-integration-test",AI_API_KEY:"local-test-only"});
-  const actor=await registerLearner(s.url),other=await registerLearner(s.url),own=await versionFor(s,actor);
+  const original=`${essayTextForEvaluation}\r\nTiếng Việt 🚆.\r\n${passage}`;
+  const actor=await registerLearner(s.url),other=await registerLearner(s.url),own=await versionFor(s,actor,original);
   const call=(path,method,body,key)=>api(s.url,path,{actor,method,body,key});
   const queued=await call("/ai/evaluations","POST",{essayVersionId:own.version});
   assert.equal(queued.status,202,JSON.stringify(queued.error));
@@ -166,16 +323,23 @@ test("Persisted AI jobs retain stage 1 across failure and restart; chat stream b
   assert.deepEqual(complete.scoring,failed.scoring);assert.equal(scoringCalls,1);assert.equal(explanationCalls,2);
   const conversation=await call("/conversations","POST",{essayId:own.essay,draftRevision:1});
   const messagePath="/conversations/"+conversation.data.id+"/messages",key=randomUUID();
-  const body={text:"Help me develop this sentence.",draftRevision:1,selectedText:passage};
+  const start=original.lastIndexOf(passage), selectedRange={start,end:start+passage.length};
+  const body={text:"Help me develop this sentence.",draftRevision:1,selectedText:passage,selectedRange};
+  assert.equal((await call(messagePath,"POST",{...body,selectedRange:{start:1,end:passage.length+1}},randomUUID())).status,400);
+  assert.equal((await call(messagePath,"POST",{...body,selectedRange:{start,end:original.length+1}},randomUUID())).status,400);
   const msg=await call(messagePath,"POST",body,key);
   assert.equal(msg.status,202,JSON.stringify(msg.error));
   assert.equal((await call(messagePath,"POST",body,key)).data.jobId,msg.data.jobId);
+  assert.equal((await call(messagePath,"POST",{...body,selectedRange:{start:0,end:passage.length}},key)).status,409);
   await call("/essays/"+own.essay+"/draft","PATCH",{text:"A newer draft.",outline:"",expectedRevision:1});
   const stream=await fetch(s.url+"/ai/jobs/"+msg.data.jobId+"/events",{headers:{Cookie:actor.cookie},signal:AbortSignal.timeout(25000)});
   assert.equal(stream.status,200);
   const str=await stream.text();assert.match(str,/event: completed/);assert.match(str,/Develop the idea/);
+  const completed=JSON.parse(str.match(/event: completed\ndata: (.+)/)[1]);
+  assert.deepEqual(completed.selectedRange,{...selectedRange,contextKey:"d:1"});
   const old=await call("/conversations?essayId="+own.essay+"&draftRevision=1","GET");
   assert.equal(old.data.jobs[0].conversationId,conversation.data.id);assert.equal(chatCalls,1);
+  assert.deepEqual(old.data.jobs[0].selectedRange,completed.selectedRange);
   const newer=await call("/conversations?essayId="+own.essay+"&draftRevision=2","GET");
   assert.deepEqual(newer.data.jobs,[]);
   assert.equal((await call(messagePath,"POST",body,randomUUID())).status,409);
@@ -222,6 +386,43 @@ test("Editorial assignment, independent review, rights verification and immutabl
   assert.equal(v2.data.versionNo,2);
   assert.equal((await s.db.questionVersion.findUnique({where:{id:draft.data.id}})).title,"Walkability");
   assert.equal(await s.db.editorialEvent.count({where:{questionVersionId:draft.data.id}}),4);
+});
+test("Editorial Task 1 validation guards draft, review and publication",async t=>{
+  const s=await startServer(t);
+  const author=await registerLearner(s.url), reviewer=await registerLearner(s.url), admin=await registerLearner(s.url);
+  await s.db.user.update({where:{id:author.id},data:{role:"teacher",permissions:{create:{task:"Task 1",author:true}}}});
+  await s.db.user.update({where:{id:reviewer.id},data:{role:"teacher",permissions:{create:{task:"Task 1",review:true}}}});
+  await s.db.user.update({where:{id:admin.id},data:{role:"admin"}});
+  const post=(actor,path,body)=>api(s.url,path,{actor,method:"POST",body});
+  const referenceData={schemaVersion:1,chartType:"process",heading:"Paper production",steps:["Collect paper","Shred paper"]};
+  const material={task:"Task 1",type:"Process",title:"Paper process fixture",topic:"Môi trường",prompt:"Describe the stages.",
+    source:"Fixture",rights:"Fixture",premium:false,imageUrl:"https://example.com/paper.png",referenceData};
+  const invalid=await post(author,"/questions",{...material,imageUrl:"",referenceData:{...referenceData,steps:[]}});
+  assert.equal(invalid.status,400);
+  assert.ok(invalid.error.fields.imageUrl);
+  assert.match(invalid.error.fields.referenceData,/steps/);
+  const wrongType=await post(author,"/questions",{...material,type:"Map"});
+  assert.equal(wrongType.status,400);
+  assert.match(wrongType.error.fields.referenceData,/chartType/);
+  const draft=await post(author,"/questions",material);
+  assert.equal(draft.status,201,JSON.stringify(draft.error));
+  const route="/question-versions/"+draft.data.id;
+  const replace=data=>s.db.questionVersion.update({where:{id:draft.data.id},data});
+  await replace({referenceData:{...referenceData,steps:[]}});
+  assert.equal((await post(author,route+"/submit-review",{})).status,400);
+  await replace({referenceData});
+  assert.equal((await post(author,route+"/submit-review",{})).status,201);
+  const approval={verdict:"approve",rationale:"Checked source."};
+  await replace({imageUrl:null});
+  assert.equal((await post(reviewer,route+"/review",approval)).status,400);
+  await replace({imageUrl:material.imageUrl});
+  assert.equal((await post(reviewer,route+"/review",approval)).status,201);
+  await replace({referenceData:{...referenceData,chartType:"map"}});
+  const publication={rightsConfirmed:true,reason:"Verified."};
+  assert.equal((await post(admin,route+"/publish",publication)).status,400);
+  await replace({referenceData});
+  try {assert.equal((await post(admin,route+"/publish",publication)).status,201);}
+  finally {await replace({status:"draft"});}
 });
 
 test("Administrator retires a term, tests a model and activates the exact configuration for subsequent jobs",async t=>{
@@ -286,7 +487,7 @@ test("Administrator retires a term, tests a model and activates the exact config
 
 test("Task-specific provider messages use chart references, the exact essay prompt and only the displayed version's AI scores", async t => {
   const chartText = "Region A reached 90% in 2020.";
-  const essayText = "Online learning lets students organise their own time.";
+  const essayText = essayWithWords(50,"Online learning lets students organise their own time.");
   const calls = [];
   const provider = createServer(async (req, res) => {
     let raw = "";
@@ -296,7 +497,8 @@ test("Task-specific provider messages use chart references, the exact essay prom
     const content = body.messages[1].content;
     const data = JSON.parse(Array.isArray(content) ? content[0].text : content);
     const stage = body.stream ? "chat" : system.includes("Estimate four") ? "scoring" : "explanation";
-    calls.push({stage, system, data, image: Array.isArray(content) && content[1]?.type === "image_url"});
+    calls.push({stage, system, data, image: Array.isArray(content) && content[1]?.type === "image_url",
+      imageUrl:Array.isArray(content)?content[1]?.image_url?.url:null});
     if (body.stream) {
       res.writeHead(200, {"Content-Type":"text/event-stream"});
       return res.end('data: {"choices":[{"delta":{"content":"Feedback."}}]}\n\ndata: [DONE]\n\n');
@@ -322,6 +524,7 @@ test("Task-specific provider messages use chart references, the exact essay prom
   assert.equal(chartScore.stage,"scoring");
   assert.match(chartScore.system,/For Task Achievement/);
   assert.equal(chartScore.image,true);
+  assert.equal(chartScore.data.referenceData.chartType,"bar");
   assert.equal(chartScore.data.text,chartText);
   assert.deepEqual(chartScore.data.referenceData.series[0].values,[10,30]);
   assert.equal(chartExplanation.stage,"explanation");
@@ -344,18 +547,60 @@ test("Task-specific provider messages use chart references, the exact essay prom
   assert.match(calls[2].data.prompt,/Discuss both views/);
   assert.equal(calls[2].data.text,essayText);
   assert.equal(evaluation.scoring.criteria[0].criterion,"TR");
-  assert.deepEqual(calls[3].data.scoring,evaluation.scoring);
+  const evidenceAnchor={versionId:v1,start:0,end:essayText.length};
+  assert.deepEqual(evaluation.scoring.criteria[0].evidenceAnchor,evidenceAnchor);
+  assert.deepEqual(evaluation.explanation.priorities[0].evidenceAnchor,evidenceAnchor);
+  const persisted=await s.db.aiJob.findUniqueOrThrow({where:{id:evaluation.id}});
+  assert.deepEqual(persisted.scoring,evaluation.scoring);
+  assert.deepEqual(persisted.explanation,evaluation.explanation);
+  const providerScores={criteria:evaluation.scoring.criteria.map(({evidenceAnchor,...score})=>score)};
+  assert.deepEqual(calls[3].data.scoring,providerScores);
 
   const v2 = await submit(essayText+" Classroom discussions also help.",1);
   for (const [index,version] of [v1,v2].entries()) {
     const chat = await post(learner,"/conversations",{essayId:essay.id,essayVersionId:version});
-    const message = await post(learner,"/conversations/"+chat.data.id+"/messages",{text:"Why did V1 receive this score?",selectedText:essayText},randomUUID());
-    await waitFor(s,learner,message.data.jobId,"completed");
+    const selectedRange=index===0 ? {start:0,end:essayText.length} : undefined;
+    const message = await post(learner,"/conversations/"+chat.data.id+"/messages",{text:"Why did V1 receive this score?",selectedText:essayText,selectedRange},randomUUID());
+    const job=await waitFor(s,learner,message.data.jobId,"completed");
+    assert.deepEqual(job.selectedRange,selectedRange ? {...selectedRange,contextKey:"v:"+version} : null);
     const call = calls.at(-1);
     assert.equal(call.stage,"chat");
     assert.match(call.system,/another version/);
     assert.equal(call.data.selectedText,essayText);
-    assert.deepEqual(call.data.submittedVersion,{id:version,number:index+1,aiScores:index===0 ? evaluation.scoring : null});
+    assert.deepEqual(call.data.submittedVersion,{id:version,number:index+1,aiScores:index===0 ? providerScores : null});
   }
+  for(const [questionVersionId,chartType,field] of [["wp-station-square-v1","map","changes"],["wp-paper-cycle-v1","process","steps"]]){
+    const from=calls.length;
+    const own=await versionFor(s,learner,essayText,questionVersionId);
+    const job=await post(learner,"/ai/evaluations",{essayVersionId:own.version});
+    assert.equal(job.status,202,JSON.stringify(job.error));
+    await waitFor(s,learner,job.data.jobId,"completed");
+    assert.equal(calls[from].data.referenceData.chartType,chartType);
+    assert.ok(calls[from].data.referenceData[field].length);
+    assert.equal(calls[from].image,true);
+  }
+  const question=await s.db.question.create({data:{}});
+  const fields={questionId:question.id,task:"Task 1",type:"Process",title:"Pinned process",topic:"Fixture",source:"Fixture",status:"published"};
+  const old=await s.db.questionVersion.create({data:{...fields,versionNo:1,prompt:"Original process.",imageUrl:"https://example.com/original.png",
+    referenceData:{heading:"Original",data:["Gather material","Complete the process"]}}});
+  try {
+    const own=await versionFor(s,learner,essayText,old.id);
+    await s.db.questionVersion.create({data:{...fields,versionNo:2,prompt:"Revised process.",imageUrl:"https://example.com/revised.png",
+      referenceData:{schemaVersion:1,chartType:"process",heading:"Revised",steps:["Start","Finish"]}}});
+    const from=calls.length;
+    const job=await post(learner,"/ai/evaluations",{essayVersionId:own.version});
+    assert.equal(job.status,202,JSON.stringify(job.error));
+    await waitFor(s,learner,job.data.jobId,"completed");
+    assert.equal(calls[from].data.prompt,old.prompt);
+    assert.equal(calls[from].imageUrl,old.imageUrl);
+    assert.deepEqual(calls[from].data.referenceData.steps,["Gather material","Complete the process"]);
+    const invalid=await s.db.questionVersion.create({data:{...fields,versionNo:3,prompt:"Incomplete process.",
+      imageUrl:"https://example.com/incomplete.png",referenceData:{schemaVersion:1,chartType:"process",heading:"Incomplete",steps:[]}}});
+    const incomplete=await versionFor(s,learner,essayText,invalid.id);
+    const rejected=await post(learner,"/ai/evaluations",{essayVersionId:incomplete.version});
+    assert.equal(rejected.status,422);
+    assert.match(rejected.error.fields.referenceData,/steps/);
+    assert.equal(await s.db.aiJob.count({where:{essayVersionId:incomplete.version}}),0);
+  } finally {await s.db.questionVersion.updateMany({where:{questionId:question.id},data:{status:"draft"}});}
 });
 

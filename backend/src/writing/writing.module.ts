@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Headers, Module, Param, Patch, Post, Query } from '@nestjs/common';
 import { CurrentUser, Roles, type Principal } from '../auth/access';
+import { AiModule } from '../ai/ai.module';
 import { CatalogService } from './catalog.service';
 import { EssaysService } from './essays.service';
 import { ProgressService } from './progress.service';
@@ -29,5 +30,5 @@ class WritingController {
   @Patch('me/preferences') prefs(@CurrentUser() user:Principal,@Body() body:Record<string,unknown>) {return this.progress.update(user.id,body);}
 }
 
-@Module({controllers:[CatalogController,WritingController],providers:[CatalogService,EssaysService,ProgressService]})
+@Module({imports:[AiModule],controllers:[CatalogController,WritingController],providers:[CatalogService,EssaysService,ProgressService]})
 export class WritingModule {}

@@ -2,7 +2,9 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
+import { AiService } from '../ai/ai.service';
 import { hasQuestionAccess, metadata, publishedVersion, questionDetails } from './catalog.service';
+import { task1Reference } from './task1-reference';
 
 type Db = Prisma.TransactionClient;
 const summary = {id:true, mode:true, createdAt:true, questionVersion:{select:metadata},
@@ -24,7 +26,7 @@ async function snapshot(db: Db, essayId: string, effectiveTime: Date) {
 
 @Injectable()
 export class EssaysService implements OnModuleInit, OnModuleDestroy {
-  constructor(readonly db: PrismaService) {}
+  constructor(readonly db: PrismaService, private readonly ai: AiService) {}
   private timer?: NodeJS.Timeout;
   private sweeping = false;
   onModuleInit() {
@@ -67,7 +69,8 @@ export class EssaysService implements OnModuleInit, OnModuleDestroy {
     const activeAccess = await hasQuestionAccess(this.db, result.questionVersion, learnerId);
     const questionVersion=activeAccess ? result.questionVersion : {...result.questionVersion,
       prompt:'Quyền xem đề trong khóa đã hết hạn.',source:'',imageUrl:null,referenceData:null};
-    return {...result,questionVersion,writable:activeAccess && !result.assessmentSession?.submittedAt,serverTime:new Date()};
+    return {...result,questionVersion:{...questionVersion, task1Reference:activeAccess ? task1Reference(questionVersion) : null},
+      writable:activeAccess && !result.assessmentSession?.submittedAt,serverTime:new Date()};
   }
   async create(learnerId:string, input:Record<string,unknown>) {
     if (typeof input.questionVersionId !== 'string' || (input.mode && input.mode!=='practice') || input.sessionId)
@@ -170,13 +173,22 @@ export class EssaysService implements OnModuleInit, OnModuleDestroy {
   }
   async finish(id:string,learnerId:string) {
     return this.db.$transaction(async tx=>{
+      // Acquire the same owner lock used by manual grading before taking the session lock.
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${learnerId} FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM assessment_sessions WHERE id = ${id} AND learnerId = ${learnerId} FOR UPDATE`;
       const session=await tx.assessmentSession.findFirst({where:{id,learnerId},include:{essays:{select:{id:true}}}});
       if (!session) throw new NotFoundException('Không tìm thấy phiên kiểm tra.');
       if (!session.submittedAt) {
         const submittedAt=new Date(Math.min(session.deadline.getTime(),Date.now()));
-        for (const essay of session.essays) await snapshot(tx,essay.id,submittedAt);
+        const versionIds: string[] = [];
+        for (const essay of session.essays) {
+          const version = await snapshot(tx,essay.id,submittedAt);
+          if (version) versionIds.push(version.id);
+        }
         await tx.assessmentSession.update({where:{id},data:{submittedAt}});
+        if (versionIds.length && session.essays.length===2 && (session.purpose==='entry' || session.purpose==='periodic')) {
+          await this.ai.enqueueAssessmentEvaluations(tx,learnerId,versionIds);
+        }
       }
       return tx.assessmentSession.findUniqueOrThrow({where:{id},include:sessionDetail});
     });

@@ -79,7 +79,9 @@ export function EssayEditor({
       <div className="editor-bottom">
         <span>
           {wordCount} từ{" "}
-          <span className="muted">/ {minimumWords} tối thiểu</span>
+          {wordCount < minimumWords && (
+            <span className="muted">· Dưới mốc {minimumWords} từ của đề</span>
+          )}
         </span>
         {onAsk && <button className="text-link" onClick={onAsk}>Hỏi AI về đoạn này</button>}
         <span className="small muted">

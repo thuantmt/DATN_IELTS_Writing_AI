@@ -50,7 +50,7 @@ Sau khi nhận cookie, gọi `GET /me` để chọn trang của learner, teacher
 | API | Người gọi và dữ liệu |
 | --- | --- |
 | GET /questions | Công khai. Lọc `task,type,topic,skill,freeOnly,search,cursor`. Mỗi bản ghi có `questionId`, `id` của bản đề xuất bản mới nhất, danh sách `skills` và `accessible`. Giá trị `skill` hợp lệ là TA, TR, CC, LR hoặc GRA. |
-| GET /questions/:id | Dùng `questionId` để đọc nội dung bản đã xuất bản. Đề riêng cần ghi danh đúng nhóm còn hạn. Đề Task 1 có `imageUrl,referenceData,source`. |
+| GET /questions/:id | Dùng `questionId` để đọc nội dung bản đã xuất bản. Đề riêng cần ghi danh đúng nhóm còn hạn. Đề Task 1 có `imageUrl,referenceData,source,task1Reference`. |
 | POST /essays | Learner gửi `{questionVersionId,mode:"practice"}`, nhận `{id}` của lần làm mới. |
 | GET /essays | Danh sách lần làm của chính chủ, metadata nháp và phiên bản, cursor. |
 | GET /essays/:id | Nháp, đề được ghim, danh sách phiên bản và trạng thái `writable,serverTime`. Sau hết khóa, chủ bài vẫn đọc lại được nội dung mình đã viết. |
@@ -63,6 +63,15 @@ Sau khi nhận cookie, gọi `GET /me` để chọn trang của learner, teacher
 | POST /assessment-sessions/:id/submit | Chốt các phần có nội dung theo nháp đã lưu. Giờ server quyết định hạn. Nộp lặp trả phiên đã kết thúc. |
 | PATCH /me/preferences | `targetBand` 0–9 bước 0,5 và `feedbackLanguage` tùy chọn (vi/en). |
 | GET /me/progress | Trả mục tiêu, thống kê bài/lượt, điểm theo Task, phiên và nguồn, lỗi lặp theo đề, gợi ý từ dữ liệu có dẫn chứng. Band AI tổng hợp cần kết quả đủ hai Task cùng phiên phù hợp. |
+
+Với Task 1, `referenceData` lấy từ bản đề đã lưu. `task1Reference` trả `{status:"ready",data}` theo cấu trúc chuẩn hoặc `{status:"needs_review",issues}` khi cần bổ sung. Phiên bản chuẩn của JSON độc lập với số phiên bản của đề. Các trường chung là `schemaVersion:1`, `chartType`, `heading` và `keyFeatures` tùy chọn.
+
+| `chartType` | Các trường theo dạng |
+| --- | --- |
+| `line`, `bar`, `pie` | `unit`, `labels`, `series[]` với `name` và `values` tương ứng các nhãn. |
+| `table` | `columns[]` với `label` và `unit` (`null` cho cột nhãn), cùng `rows[][]` có độ dài đúng số cột. |
+| `map` | `beforeLabel`, `afterLabel`, `changes[]` với `location`, `before`, `after`. Dùng `null` ở một phía khi đặc điểm được thêm hoặc bỏ. |
+| `process` | `steps[]` theo thứ tự trong hình. |
 
 Ví dụ lưu nháp kèm cookie phiên hiện tại.
 
@@ -92,7 +101,7 @@ Gửi lại revision 0 sau lần lưu này trả 409. Giữ văn bản cục b�
 | POST /conversations | Chủ bài gửi `essayId` và đúng một trong `draftRevision` hoặc `essayVersionId`. Gắn hội thoại với snapshot nội dung. |
 | GET /conversations | Query cùng ngữ cảnh như trên. Trả metadata và `jobs` gồm các lượt hỏi đáp đã lưu. |
 | GET /essays/:id/conversations | Danh sách ngữ cảnh đã có lượt hỏi, dùng để xem lại hội thoại cũ. |
-| POST /conversations/:id/messages | `text,selectedText?,draftRevision?` và `Idempotency-Key`. Nháp cần revision hiện tại. Kiểm đoạn trích thuộc bản đang hỏi. Trả `{jobId,essayVersionId,conversationId}`. |
+| POST /conversations/:id/messages | `text,selectedText?,selectedRange?:{start,end},draftRevision?` và `Idempotency-Key`. Nháp cần revision hiện tại. Nếu có vị trí, đoạn trích phải khớp chính xác snapshot. Vị trí tính theo UTF-16, `end` không bao gồm ký tự ở cuối mốc. Trả `{jobId,essayVersionId,conversationId}`. |
 | POST /ai/evaluations | `essayVersionId`. Tạo hoặc lấy job của bản đã nộp. Thiếu dữ liệu nguồn Task 1 trả 422. |
 | GET /ai/evaluations | Query `essayVersionId`. Trả trạng thái/kết quả đã lưu, hoặc `null` khi chưa có job. |
 | GET /ai/jobs/:id | Chủ job đọc trạng thái, giai đoạn, phần trả lời/điểm, mã lỗi, thông tin model, rubric và phiên bản prompt. |
@@ -102,6 +111,10 @@ Gửi lại revision 0 sau lần lưu này trả 409. Giữ văn bản cục b�
 Trong bài kiểm tra chưa nộp, server từ chối góp ý và chat. Khi luyện, mỗi câu hỏi gắn đúng revision hoặc phiên bản đã nộp. Người học mở ngữ cảnh cũ để xem lại kết quả đến muộn. Hạn mức theo tài khoản áp dụng khi tạo yêu cầu mới.
 
 Giai đoạn scoring trả `scoring.criteria` gồm TA (Task 1) hoặc TR (Task 2), cùng CC, LR và GRA. Mỗi mục có `criterion,score,evidence,reason`. Giai đoạn explanation trả `summary` và `priorities[]` gồm `code,evidence,suggestion`. Nếu giai đoạn giải thích lỗi, job trả `status:"failed",stage:"explanation"` và giữ phần scoring đã hợp lệ.
+
+Mục có vị trí xác định trên bản nộp kèm `evidenceAnchor: {versionId,start,end}`. Đây là chỉ số UTF-16 tính từ 0, với `end` nằm ngay sau đoạn trích. Backend lưu vị trí khi AI chọn mã đoạn hợp lệ hoặc khi câu trích khớp duy nhất. Kết quả đã lưu chỉ có `evidence` vẫn đọc được. Giao diện chỉ tô sáng kết quả cũ khi tìm thấy một vị trí khớp chính xác trên bản đã chấm.
+
+Job hội thoại lưu `selectedRange: {start,end,contextKey}` nếu yêu cầu có vị trí đã được xác thực. Job, lịch sử hội thoại và sự kiện SSE cùng trả trường này. `contextKey` do server lấy từ hội thoại (`d:<revision>` hoặc `v:<versionId>`). Tin nhắn cũ và câu hỏi không chọn đoạn có `selectedRange: null`.
 
 SSE phát snapshot JSON của job với `event` là `progress`, `delta`, `stage_completed`, `completed` hoặc `failed`. `delta` mang `partialAnswer` tích lũy để client thay thế nội dung đang hiển thị. ID sự kiện kết hợp `updatedAt`, stage và status. Client lọc đúng job/context, đọc lại GET job khi mất SSE. Ví dụ bên dưới lược bớt trường của snapshot.
 
@@ -115,7 +128,7 @@ data: {"id":"<job-id>","conversationId":"<conversation-id>","kind":"chat","stage
 
 | API | Người gọi và dữ liệu |
 | --- | --- |
-| GET /editorial | Giảng viên/admin xem các phiên bản, nhiệm vụ, quyền và tác giả trong phạm vi phụ trách. |
+| GET /editorial | Giảng viên/admin xem các phiên bản, nhiệm vụ, quyền và tác giả trong phạm vi phụ trách. Mỗi đề Task 1 kèm kết quả kiểm tra `task1Reference`. |
 | POST /editorial/assignments | Admin gửi `authorId,task,brief,dueAt`. Tác giả phải có quyền soạn Task đó. |
 | POST /questions | Giảng viên có quyền soạn gửi `task,title,type,topic,prompt,source,rights,premium` và có thể thêm `skills` (mảng tiêu chí, TA thuộc Task 1, TR thuộc Task 2). Task 1 cần `imageUrl,referenceData`. Có thể truyền `assignmentId` hoặc `parentVersionId` khi tạo bản tiếp theo. |
 | PATCH /question-versions/:id | Tác giả cập nhật đầy đủ thông tin bản nháp của mình. |

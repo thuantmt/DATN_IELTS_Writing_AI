@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../shared/api/client";
+import type { GradingLength } from "../../shared/components/GradingWordCount";
 export type Person = { id: string; displayName: string };
 export type PaymentMethod = { id: string; label: string };
 export type Product = {
@@ -65,14 +66,15 @@ export type Version = {
   title: string;
   task: string;
   mode: string;
+  length: GradingLength;
 };
 export type Review = {
   id: string;
   essayVersionId: string;
-  assignedTeacherId: string;
+  assignedTeacherId: string | null;
   task: string;
   status: "waiting" | "marking" | "returned" | "cancelled";
-  assignedTeacher: Person;
+  assignedTeacher: Person | null;
   learner: Person;
   creditGrant: { kind: string };
   dueAt: string;

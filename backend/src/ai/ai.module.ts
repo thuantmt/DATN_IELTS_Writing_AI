@@ -25,7 +25,9 @@ class AiController {
   @HttpCode(202) @Post("ai/evaluations")
   evaluate(@CurrentUser() actor:Principal,@Body() body:Record<string,unknown>){return this.service.evaluation(actor.id,body.essayVersionId,true);}
   @Get("ai/evaluations")
-  evaluation(@CurrentUser() actor:Principal,@Query("essayVersionId") id:string){return this.service.evaluation(actor.id,id,false);}
+  evaluation(@CurrentUser() actor:Principal,@Query("essayVersionId") id:string,@Query("includeLength") includeLength?:string){
+    return this.service.evaluation(actor.id,id,false,includeLength==="true");
+  }
   @Get("ai/jobs/:id")
   job(@CurrentUser() actor:Principal,@Param("id") id:string){return this.service.get(actor.id,id);}
   @HttpCode(202) @Post("ai/jobs/:id/retry")
@@ -55,6 +57,6 @@ class AiController {
     } finally {if(!res.destroyed)res.end();}
   }
 }
-@Module({controllers:[AiController,EditorialController,AiSettingsController],providers:[AiService]})
+@Module({controllers:[AiController,EditorialController,AiSettingsController],providers:[AiService],exports:[AiService]})
 export class AiModule {}
 

@@ -26,7 +26,9 @@ cd frontend
 npm.cmd run dev
 ```
 
-Mở [WritePath trên máy này](http://localhost:5173). Vite chuyển `/api` đến API ở cổng 3001. Đăng ký tại [Đăng ký](http://localhost:5173/#/register). Sau khi đăng ký, chọn **Quay lại đăng nhập**. Nếu đổi cổng hoặc tên host, cập nhật `APP_ORIGIN` trong `backend/.env`. Nếu đổi cổng API, đặt biến `WRITEPATH_API_URL` cho tiến trình Vite.
+Mở [WritePath trên máy này](http://localhost:5173). Vite chuyển `/api` đến API ở cổng 3001. Đăng ký tại [Đăng ký](http://localhost:5173/register). Sau khi đăng ký, chọn **Quay lại đăng nhập**. Nếu đổi cổng hoặc tên host, cập nhật `APP_ORIGIN` trong `backend/.env`. Nếu đổi cổng API, đặt biến `WRITEPATH_API_URL` cho tiến trình Vite.
+
+Khi triển khai bản build, cấu hình máy chủ trả `index.html` cho đường dẫn giao diện như `/practice` và `/admin/users`. Chuyển `/api/` tới backend và phục vụ các tệp tĩnh trực tiếp. Nếu triển khai dưới thư mục con, đặt Vite `base` và đường dẫn giao diện trong `APP_ORIGIN` theo thư mục đó.
 
 ## Thiết lập từ đầu
 

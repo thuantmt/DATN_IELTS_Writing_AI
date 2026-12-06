@@ -1312,9 +1312,27 @@ dialog::backdrop {
 }
 .essay-text {
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   color: #50624b;
   line-height: 2.1;
   font-size: 0.8125rem;
+}
+.essay-evidence {
+  background: #fff0aa;
+  color: var(--ink);
+}
+.evidence-quote {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cobalt);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 100%;
 }
 .compare-grid {
   display: grid;

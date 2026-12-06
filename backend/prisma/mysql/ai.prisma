@@ -32,6 +32,7 @@ model AiJob {
   stage          String
   question       String? @db.LongText
   selectedText   String? @db.LongText
+  selectedRange  Json?
   input          Json
   scoring        Json?
   explanation    Json?

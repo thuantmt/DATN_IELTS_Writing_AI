@@ -2,6 +2,7 @@ import { ServiceUnavailableException, UnprocessableEntityException } from "@nest
 import { createHash } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { recordUsage } from "./usage";
+import { task1Reference } from "../writing/task1-reference";
 
 export const PROMPT_VERSION = "writing-feedback-2";
 export const RUBRIC_VERSION = "academic-writing-1";
@@ -15,9 +16,12 @@ export type Context = {
   submittedVersion?: {id: string; number: number; aiScores: Scoring | null};
 };
 type Stage = "chat" | "scoring" | "explanation";
-export type CriterionScore = {criterion: string; score: number; evidence: string; reason: string};
+type Passage = {text: string; start: number; end: number};
+type Evidence = {evidence: string; evidenceAnchor?: {versionId: string; start: number; end: number}};
+const resolvedPassage = Symbol("resolvedPassage");
+export type CriterionScore = Evidence & {criterion: string; score: number; reason: string};
 export type Scoring = {criteria: CriterionScore[]};
-type Priority = {code: string; evidence: string; suggestion: string};
+type Priority = Evidence & {code: string; suggestion: string};
 export type Explanation = {summary: string; priorities: Priority[]};
 
 export function configured() {
@@ -44,10 +48,21 @@ export function hash(value: unknown) {
 export function usableImage(url: unknown): url is string {
   return typeof url === "string" && (/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/i.test(url) || /^https:\/\/[^\s]+$/i.test(url));
 }
-export function requireSource(ctx: Context) {
-  if (ctx.task === "Task 1" && (!usableImage(ctx.imageUrl) || !ctx.referenceData || typeof ctx.referenceData !== "object" || Object.keys(ctx.referenceData).length === 0)) {
-    throw new UnprocessableEntityException("Đề Task 1 thiếu hình hoặc dữ liệu đối chiếu. Chưa thể đánh giá bài.");
+type GradingQuestion = Parameters<typeof task1Reference>[0] & {imageUrl?:string|null};
+export function checkGradingSource(question: GradingQuestion) {
+  const reference = task1Reference(question);
+  if (!reference) return {fields:{},referenceData:question.referenceData};
+  const fields:Record<string,string> = {};
+  if (!usableImage(question.imageUrl)) fields.imageUrl="Cần hình đề PNG/JPEG/WebP hoặc URL HTTPS.";
+  if (reference.status==="needs_review") fields.referenceData=reference.issues.join(" ");
+  return {fields,referenceData:reference.status==="ready"?reference.data:null};
+}
+export function requireSource(question: GradingQuestion) {
+  const source=checkGradingSource(question);
+  if (Object.keys(source.fields).length) {
+    throw new UnprocessableEntityException({message:"Đề Task 1 thiếu hình hoặc dữ liệu đối chiếu hợp lệ. Chưa thể đánh giá bài.",fields:source.fields});
   }
+  return source.referenceData;
 }
 type OutputIssue = "STRUCTURE" | "JSON" | "TRUNCATED" | "CRITERIA" | "SCORE" | "EVIDENCE" | "ISSUE_CODE";
 export class ProviderOutputError extends Error {
@@ -61,21 +76,36 @@ function string(x: unknown, limit = 4000, issue: OutputIssue = "STRUCTURE") {
   if (typeof x !== "string" || !x.trim() || x.length > limit) throw new ProviderOutputError(issue);
   return x.trim();
 }
-function evidence(x: unknown, source: string) {
-  const quote = string(x, 1200, "EVIDENCE");
-  if (!source.includes(quote)) throw new ProviderOutputError("EVIDENCE");
-  return quote;
+function readEvidence(row: Record<string, unknown> & {[resolvedPassage]?: Passage}, source: string, versionId?: string): Evidence {
+  const quote = string(row.evidence, 1200, "EVIDENCE");
+  const passage = row[resolvedPassage];
+  const start = passage?.start ?? source.indexOf(quote);
+  const end = passage?.end ?? start + quote.length;
+  if (start < 0 || source.slice(start, end) !== quote) throw new ProviderOutputError("EVIDENCE");
+  const unique = passage || source.indexOf(quote, start + 1) === -1;
+  return {evidence: quote, ...(versionId && unique && {evidenceAnchor: {versionId, start, end}})};
 }
 function criterionNames(task: string) {
   return [task === "Task 1" ? "TA" : "TR", "CC", "LR", "GRA"];
 }
 function essayPassages(text: string) {
-  const passages = new Map<string, string>();
-  for (const sentence of text.split(/(?<=[.!?])\s+|[\r\n]+/u)) {
-    for (const chunk of sentence.match(/.{1,600}/gsu) || []) {
-      if (chunk.trim()) passages.set("S" + (passages.size + 1), chunk.trim());
+  const passages = new Map<string, Passage>();
+  let sentenceStart = 0;
+  function addPassages(sentenceEnd: number) {
+    const sentence = text.slice(sentenceStart, sentenceEnd);
+    for (const chunk of sentence.matchAll(/.{1,600}/gsu)) {
+      const trimmed = chunk[0].trimStart();
+      const quote = trimmed.trimEnd();
+      if (!quote) continue;
+      const start = sentenceStart + chunk.index + chunk[0].length - trimmed.length;
+      passages.set("S" + (passages.size + 1), {text: quote, start, end: start + quote.length});
     }
   }
+  for (const separator of text.matchAll(/(?<=[.!?])\s+|[\r\n]+/gu)) {
+    addPassages(separator.index);
+    sentenceStart = separator.index + separator[0].length;
+  }
+  addPassages(text.length);
   return passages;
 }
 function gradingFormat(task: string, stage: Stage) {
@@ -99,7 +129,7 @@ function gradingFormat(task: string, stage: Stage) {
     schema: {type: "object", additionalProperties: false, required: ["criteria"], properties: {criteria}},
   }};
 }
-export function readScoring(raw: unknown, ctx: Context): Scoring {
+export function readScoring(raw: unknown, ctx: Context, versionId?: string): Scoring {
   const criteria = obj(raw).criteria;
   const names = criterionNames(ctx.task);
   if (criteria && typeof criteria === "object" && !Array.isArray(criteria)) {
@@ -107,7 +137,7 @@ export function readScoring(raw: unknown, ctx: Context): Scoring {
     if (Object.keys(keyed).length !== names.length || !names.every(name => Object.keys(keyed).includes(name))) {
       throw new ProviderOutputError("CRITERIA");
     }
-    return readScoring({criteria: names.map(criterion => ({...obj(keyed[criterion]), criterion}))}, ctx);
+    return readScoring({criteria: names.map(criterion => ({...obj(keyed[criterion]), criterion}))}, ctx, versionId);
   }
   if (!Array.isArray(criteria) || criteria.length !== 4) throw new ProviderOutputError("CRITERIA");
   const rows = criteria.map(obj);
@@ -115,17 +145,17 @@ export function readScoring(raw: unknown, ctx: Context): Scoring {
     const r = rows.find(row => row.criterion === criterion);
     if (!r) throw new ProviderOutputError("CRITERIA");
     if (typeof r.score !== "number" || !Number.isInteger(r.score * 2) || r.score < 0 || r.score > 9) throw new ProviderOutputError("SCORE");
-    return {criterion, score:r.score, evidence:evidence(r.evidence, ctx.text), reason:string(r.reason)};
+    return {criterion, score:r.score, ...readEvidence(r, ctx.text, versionId), reason:string(r.reason)};
   })};
 }
-export function readExplanation(raw: unknown, ctx: Context): Explanation {
+export function readExplanation(raw: unknown, ctx: Context, versionId?: string): Explanation {
   const result = obj(raw);
   if (!Array.isArray(result.priorities) || !result.priorities.length || result.priorities.length > 5) throw new ProviderOutputError("STRUCTURE");
   return {summary:string(result.summary), priorities:result.priorities.map(item => {
     const row = obj(item);
     const code = string(row.code, 4000, "ISSUE_CODE");
     if (!(ctx.allowedCodes || ISSUE_CODES as readonly string[]).includes(code)) throw new ProviderOutputError("ISSUE_CODE");
-    return {code, evidence:evidence(row.evidence,ctx.text), suggestion:string(row.suggestion)};
+    return {code, ...readEvidence(row, ctx.text, versionId), suggestion:string(row.suggestion)};
   })};
 }
 function taskGuidance(stage: Stage, task: string) {
@@ -201,7 +231,8 @@ export async function callProvider(db: PrismaClient, args: {
   const stream = args.stage === "chat";
   const passages = !stream && new URL(cfg.base).hostname === "generativelanguage.googleapis.com"
     ? essayPassages(source.text) : undefined;
-  const payload = JSON.stringify({...source, ...(passages && {text:undefined, essayPassages:Object.fromEntries(passages)}),
+  const payload = JSON.stringify({...source, ...(passages && {text:undefined,
+    essayPassages:Object.fromEntries(Array.from(passages, ([id, passage]) => [id, passage.text]))}),
     selectedText:args.selectedText, question:args.question, scoring:args.scoring});
   const invocation = await db.aiInvocation.create({
     data:{jobId:args.jobId,configId:args.configId,model:args.model,stage:args.stage},select:{id:true},
@@ -242,7 +273,8 @@ export async function callProvider(db: PrismaClient, args: {
         const row = obj(item);
         const passage = typeof row.evidence === "string" && passages.get(row.evidence);
         if (!passage) throw new ProviderOutputError("EVIDENCE");
-        row.evidence = passage;
+        row.evidence = passage.text;
+        (row as {[resolvedPassage]?: Passage})[resolvedPassage] = passage;
       }
     }
     return parsed;

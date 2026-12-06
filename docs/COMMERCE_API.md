@@ -58,11 +58,13 @@ Cookie: <session-and-csrf-cookies>
 {"essayVersionId":"version-id","creditGrantId":"grant-id"}
 ```
 
-HTTP 201 trả `data.id`, `data.status` (waiting), `data.essayVersionId`, `data.creditGrantId`, `data.assignedTeacherId`, `data.dueAt` cùng requestId. Client đọc lại `GET /me/credits` sau xác nhận để hiển thị số dư đã ghi. Thiếu số dư hiệu lực trả 409, thiếu người chấm đúng Task trả 422.
+HTTP 201 trả `data.id`, `data.status` (waiting), `data.essayVersionId`, `data.creditGrantId`, `data.assignedTeacherId`, `data.dueAt` cùng requestId. Client đọc lại `GET /me/credits` sau xác nhận để hiển thị số dư đã ghi. Thiếu số dư hiệu lực trả 409. Với lượt khóa, giảng viên nhóm không đủ điều kiện chấm trả 422 và giữ nguyên lượt.
+
+Yêu cầu lượt lẻ vào hàng chờ với `assignedTeacherId: null`. Giảng viên có quyền chấm đúng Task thấy thông tin tóm tắt qua `GET /review-requests` và dùng `POST /review-requests/:id/claim` để nhận bài. Một giảng viên được gán khi nhận thành công và yêu cầu chuyển sang `marking`. Nội dung chi tiết của bài chỉ mở cho chủ bài hoặc giảng viên được gán theo quyền. Việc nhận bài và điều phối dùng lại yêu cầu đã ghi, với hạn trả tính từ lúc gửi.
 
 ## Kiểm tra
 
-Trong `backend/`, `npm test` chạy migration và toàn bộ test trên `writepath_test`. Tệp `test/commerce.test.cjs` sử dụng tài khoản test riêng và API HTTP, kiểm tra cả số dư, uniqueness và ledger bằng PostgreSQL. Các bước đối soát xác minh logic lưu quyết định của admin. Dịch vụ ngân hàng ngoài website vẫn do người vận hành đối chiếu.
+Trong `backend/`, `npm test` chạy migration và toàn bộ test trên MySQL `writepath_test`. Tệp `test/commerce.test.cjs` sử dụng tài khoản test riêng và API HTTP để kiểm số dư, tính duy nhất của yêu cầu và sổ lượt. Các bước đối soát xác minh logic lưu quyết định của admin. Dịch vụ ngân hàng ngoài website vẫn do người vận hành đối chiếu.
 
 ## Bài bổ trợ cá nhân
 

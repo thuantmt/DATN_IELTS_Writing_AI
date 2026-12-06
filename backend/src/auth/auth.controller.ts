@@ -78,7 +78,7 @@ export class AuthController {
         await tx.passwordReset.create({data:{tokenHash,userId:user.id,expiresAt:new Date(Date.now()+15*60000)}});
         return true;
       });
-      try {if (issued) await transport.sendMail({from,to:email,subject:"Khôi phục mật khẩu WritePath",text:"Đường dẫn đổi mật khẩu có hiệu lực 15 phút:\n"+appOrigin()+"/#/reset-password?token="+token});}
+      try {if (issued) await transport.sendMail({from,to:email,subject:"Khôi phục mật khẩu WritePath",text:"Đường dẫn đổi mật khẩu có hiệu lực 15 phút:\n"+(process.env.APP_ORIGIN || appOrigin()).replace(/\/$/,"")+"/reset-password?token="+token});}
       catch {await this.db.passwordReset.deleteMany({where:{tokenHash}});throw new ServiceUnavailableException("Dịch vụ email chưa gửi được thư.");}
     }
     return {message:"Nếu email phù hợp, bạn sẽ nhận được hướng dẫn khôi phục."};
