@@ -202,7 +202,14 @@ test("Two-Task hand-in queues each eligible version once, survives restart and s
     assert.equal(job.operationKey,"evaluate:"+job.essayVersionId);
     assert.equal((await call("/ai/evaluations","POST",{essayVersionId:job.essayVersionId})).data.jobId,job.id);
   }
-  await s.restart();
+  await s.stop();
+  // A stopped worker can leave a lease that outlives this test's polling window.
+  // Advance expiry for these jobs so the replacement worker exercises lease recovery.
+  await s.db.aiJob.updateMany({
+    where:{id:{in:jobs.map(job=>job.id)},status:"processing"},
+    data:{leaseUntil:new Date(0)},
+  });
+  await s.start();
   assert.deepEqual((await jobsFor(entry)).map(job=>job.id).sort(),jobs.map(job=>job.id).sort());
   const failed=jobs.find(job=>job.input.task==="Task 1");
   const completed=jobs.find(job=>job.input.task==="Task 2");
