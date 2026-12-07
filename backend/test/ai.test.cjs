@@ -286,6 +286,7 @@ test("HTTP 200 provider output failures retain distinct causes across scoring re
 });
 test("Persisted AI jobs retain stage 1 across failure and restart; chat stream belongs to the original revision",async t=>{
   let scoringCalls=0,explanationCalls=0,chatCalls=0;
+  const secondDelta=Promise.withResolvers(),finishChat=Promise.withResolvers();
   const provider=createServer(async(req,res)=>{
     let bytes="";for await(const chunk of req)bytes+=chunk;
     const b=JSON.parse(bytes);
@@ -294,6 +295,9 @@ test("Persisted AI jobs retain stage 1 across failure and restart; chat stream b
       assert.equal(b.stream_options.include_usage,true);
       res.writeHead(200,{"Content-Type":"text/event-stream"});
       res.write("data: "+JSON.stringify({choices:[{delta:{content:"Develop the idea."}}]})+"\n\n");
+      await secondDelta.promise;
+      res.write("data: "+JSON.stringify({choices:[{delta:{content:" Add an example."}}]})+"\n\n");
+      await finishChat.promise;
       res.write("data: "+JSON.stringify({choices:[],usage:{prompt_tokens:21,completion_tokens:4,total_tokens:25}})+"\n\n");
       return res.end("data: [DONE]\n\n");
     }
@@ -311,7 +315,12 @@ test("Persisted AI jobs retain stage 1 across failure and restart; chat stream b
     }
     res.writeHead(200,{"Content-Type":"application/json"});res.end(JSON.stringify({usage,choices:[{message:{content:JSON.stringify(result)}}]}));
   });
-  provider.listen(0,"127.0.0.1");await once(provider,"listening");t.after(()=>new Promise(resolve=>provider.close(resolve)));
+  provider.listen(0,"127.0.0.1");await once(provider,"listening");
+  t.after(()=>{
+    secondDelta.resolve();
+    finishChat.resolve();
+    return new Promise(resolve=>provider.close(resolve));
+  });
   const s=await startServer(t,{AI_BASE_URL:"http://127.0.0.1:"+provider.address().port+"/v1",AI_MODEL:"local-integration-test",AI_API_KEY:"local-test-only"});
   const original=`${essayTextForEvaluation}\r\nTiếng Việt 🚆.\r\n${passage}`;
   const actor=await registerLearner(s.url),other=await registerLearner(s.url),own=await versionFor(s,actor,original);
@@ -328,6 +337,7 @@ test("Persisted AI jobs retain stage 1 across failure and restart; chat stream b
   assert.equal((await call("/ai/jobs/"+id+"/retry","POST",{failedStage:"explanation"})).status,202);
   const complete=await waitFor(s,actor,id,"completed");
   assert.deepEqual(complete.scoring,failed.scoring);assert.equal(scoringCalls,1);assert.equal(explanationCalls,2);
+  assert.ok(Date.parse(complete.updatedAt)>Date.parse(failed.updatedAt));
   const conversation=await call("/conversations","POST",{essayId:own.essay,draftRevision:1});
   const messagePath="/conversations/"+conversation.data.id+"/messages",key=randomUUID();
   const start=original.lastIndexOf(passage), selectedRange={start,end:start+passage.length};
@@ -341,8 +351,33 @@ test("Persisted AI jobs retain stage 1 across failure and restart; chat stream b
   await call("/essays/"+own.essay+"/draft","PATCH",{text:"A newer draft.",outline:"",expectedRevision:1});
   const stream=await fetch(s.url+"/ai/jobs/"+msg.data.jobId+"/events",{headers:{Cookie:actor.cookie},signal:AbortSignal.timeout(25000)});
   assert.equal(stream.status,200);
-  const str=await stream.text();assert.match(str,/event: completed/);assert.match(str,/Develop the idea/);
-  const completed=JSON.parse(str.match(/event: completed\ndata: (.+)/)[1]);
+  const decoder=new TextDecoder(),deltas=[];
+  let buffer="",completed;
+  for await(const chunk of stream.body){
+    buffer+=decoder.decode(chunk,{stream:true});
+    let end;
+    while((end=buffer.indexOf("\n\n"))!==-1){
+      const event=buffer.slice(0,end);
+      buffer=buffer.slice(end+2);
+      const payload=event.match(/^data: (.+)$/m)?.[1];
+      if(!payload)continue;
+      const snapshot=JSON.parse(payload);
+      if(event.includes("\nevent: delta\n")){
+        deltas.push({id:event.split("\n",1)[0],snapshot});
+        if(snapshot.partialAnswer==="Develop the idea.")secondDelta.resolve();
+        if(snapshot.partialAnswer==="Develop the idea. Add an example.")finishChat.resolve();
+      }
+      if(event.includes("\nevent: completed\n"))completed=snapshot;
+    }
+  }
+  assert.deepEqual(deltas.map(({snapshot})=>[snapshot.stage,snapshot.status,snapshot.partialAnswer]),[
+    ["chat","processing","Develop the idea."],
+    ["chat","processing","Develop the idea. Add an example."],
+  ]);
+  assert.notEqual(deltas[0].id,deltas[1].id);
+  assert.ok(Date.parse(deltas[1].snapshot.updatedAt)>Date.parse(deltas[0].snapshot.updatedAt));
+  assert.equal(completed?.answer,"Develop the idea. Add an example.");
+  assert.ok(Date.parse(completed.updatedAt)>Date.parse(completed.createdAt));
   assert.deepEqual(completed.selectedRange,{...selectedRange,contextKey:"d:1"});
   const old=await call("/conversations?essayId="+own.essay+"&draftRevision=1","GET");
   assert.equal(old.data.jobs[0].conversationId,conversation.data.id);assert.equal(chatCalls,1);
@@ -359,9 +394,17 @@ test("Persisted AI jobs retain stage 1 across failure and restart; chat stream b
   ]);
   assert.equal((await call("/admin/metrics","GET")).status,403);
   await s.db.user.update({where:{id:other.id},data:{role:"admin"}});
+  const legacyTime=new Date("2025-01-01T00:00:00.000Z");
+  await s.db.aiJob.create({data:{ownerId:actor.id,operationKey:randomUUID(),requestHash:"legacy-completion",
+    kind:"evaluation",stage:"explanation",status:"completed",input:{},model:"legacy-test",providerBase:"legacy-test",
+    promptVersion:"legacy-test",rubricVersion:"legacy-test",createdAt:legacyTime,updatedAt:legacyTime}});
   const metrics=await api(s.url,"/admin/metrics",{actor:other});
   assert.equal(metrics.status,200,JSON.stringify(metrics.error));
-  const {aiUsage}=metrics.data;
+  const {aiUsage,aiMeanMs}=metrics.data;
+  const finishedJobs=await s.db.aiJob.findMany({where:{status:"completed"},select:{createdAt:true,updatedAt:true}});
+  const measured=finishedJobs.map(job=>job.updatedAt-job.createdAt).filter(ms=>ms>0);
+  assert.ok(measured.length>0 && measured.length<finishedJobs.length);
+  assert.ok(Math.abs(aiMeanMs-measured.reduce((sum,ms)=>sum+ms,0)/measured.length)<0.001);
   assert.ok(aiUsage.tokens.inputTokens>=132 && aiUsage.tokens.outputTokens>=14 && aiUsage.tokens.totalTokens>=135);
   assert.ok(aiUsage.reporting.totalTokens<aiUsage.invocations);
   assert.ok(aiUsage.costs.some(c=>c.currency==="USD"&& Number(c.amount)>=0.00001234));

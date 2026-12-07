@@ -39,7 +39,8 @@ export class OperationsController {
       SELECT CAST(COUNT(*) AS DOUBLE) AS jobs,
         CAST(COUNT(CASE WHEN status='failed' THEN 1 END) AS DOUBLE) AS failures,
         CAST(COALESCE(SUM(GREATEST(attempts - CASE WHEN scoring IS NULL THEN 1 ELSE 2 END, 0)),0) AS DOUBLE) AS retries,
-        CAST(AVG(CASE WHEN status='completed' THEN TIMESTAMPDIFF(MICROSECOND,createdAt,updatedAt)/1000 END) AS DOUBLE) AS meanMs
+        CAST(AVG(CASE WHEN status='completed' AND updatedAt > createdAt
+          THEN TIMESTAMPDIFF(MICROSECOND,createdAt,updatedAt)/1000 END) AS DOUBLE) AS meanMs
       FROM ai_jobs`;
     return {
       users,

@@ -49,7 +49,7 @@ model AiJob {
   lease          String?
   leaseUntil     DateTime?
   createdAt      DateTime @default(now())
-  updatedAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
 
   @@unique([ownerId, operationKey])
   @@index([ownerId, createdAt])
