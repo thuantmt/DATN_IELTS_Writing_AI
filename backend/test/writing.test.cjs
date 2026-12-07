@@ -76,10 +76,10 @@ test('MySQL persists separate attempts, drafts, optimistic revisions and immutab
   const server=await startServer(t);
   const A=await registerLearner(server.url),B=await registerLearner(server.url);
   const call=(path,actor,method='GET',body,key)=>api(server.url,path,{actor,method,body,key});
-  const catalog=await call('/questions');
-  assert.equal(catalog.status,200);
-  const q=catalog.data.items.find(item=>item.questionId==='q1');
-  assert.ok(q);
+  const fixture=await call('/questions/q1',A);
+  assert.equal(fixture.status,200,JSON.stringify(fixture.error));
+  const q=fixture.data;
+  assert.equal(q.questionId,'q1');
   assert.equal((await call('/questions/q4',A)).status,404);
   assert.equal((await call('/questions/q2',A)).data.imageUrl.startsWith('data:image/png;base64,'),true);
   async function create(actor){
