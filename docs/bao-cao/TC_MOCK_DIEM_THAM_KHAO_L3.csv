@@ -1,0 +1,169 @@
+﻿"ma_mau","task","ma_phien_ban_de","essay_version_id","so_phien_ban","content_hash","ai_job_id","nguon_diem_ai","review_request_id","nguon_diem_tham_khao","tieu_chi","diem_gemini_da_luu","diem_tham_khao","band_task_tham_khao","trang_thai","published_at_ict","dan_chung","nhan_xet","uu_tien_chinh_sua"
+"T1-LINE","Task 1","wp-library-loans-v1","d84053c3-ced2-434a-beaa-12d6507f2b6a","1","d3a967f203a54b13e17ce1e4bf9d23b09d7062ae2062c1fa51905692fd163f26","31a670a7-d8dc-4fb8-9183-647a076c69c5","gemini-3.5-flash-lite","cmxd49qjk0001vpv4bkogl90o","Điểm tham khảo do AI chấm","TA","9","8","8.5","returned","2026-12-07T17:17:42.720+07:00","the two formats moved in opposite directions","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TA 8: Nêu đúng hai xu hướng, thời điểm đổi vị trí và chênh lệch cuối kỳ. Nhận định tổng lượt tăng còn thiếu số minh họa.
+CC 9: «By 2020, the gap was much smaller» nối hai mốc bằng một phép so sánh rõ. Trật tự đoạn giữ hai chuỗi số liệu song song.
+LR 8: «digital borrowing had overtaken it» chính xác. «digital items ahead» có thể nhất quán hơn về đại lượng.
+GRA 9: «leaving digital items ahead by 15,000 loans» diễn đạt kết quả bằng mệnh đề phân từ chính xác.","1. Minh họa tổng lượt mượn tăng từ 90.000 lên 125.000.
+2. Đối chiếu chênh lệch 70.000 lượt nghiêng về tài liệu in năm 2010 với 15.000 lượt nghiêng về tài liệu số năm 2025."
+"T1-LINE","Task 1","wp-library-loans-v1","d84053c3-ced2-434a-beaa-12d6507f2b6a","1","d3a967f203a54b13e17ce1e4bf9d23b09d7062ae2062c1fa51905692fd163f26","31a670a7-d8dc-4fb8-9183-647a076c69c5","gemini-3.5-flash-lite","cmxd49qjk0001vpv4bkogl90o","Điểm tham khảo do AI chấm","CC","9","9","8.5","returned","2026-12-07T17:17:42.720+07:00","the two formats moved in opposite directions","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TA 8: Nêu đúng hai xu hướng, thời điểm đổi vị trí và chênh lệch cuối kỳ. Nhận định tổng lượt tăng còn thiếu số minh họa.
+CC 9: «By 2020, the gap was much smaller» nối hai mốc bằng một phép so sánh rõ. Trật tự đoạn giữ hai chuỗi số liệu song song.
+LR 8: «digital borrowing had overtaken it» chính xác. «digital items ahead» có thể nhất quán hơn về đại lượng.
+GRA 9: «leaving digital items ahead by 15,000 loans» diễn đạt kết quả bằng mệnh đề phân từ chính xác.","1. Minh họa tổng lượt mượn tăng từ 90.000 lên 125.000.
+2. Đối chiếu chênh lệch 70.000 lượt nghiêng về tài liệu in năm 2010 với 15.000 lượt nghiêng về tài liệu số năm 2025."
+"T1-LINE","Task 1","wp-library-loans-v1","d84053c3-ced2-434a-beaa-12d6507f2b6a","1","d3a967f203a54b13e17ce1e4bf9d23b09d7062ae2062c1fa51905692fd163f26","31a670a7-d8dc-4fb8-9183-647a076c69c5","gemini-3.5-flash-lite","cmxd49qjk0001vpv4bkogl90o","Điểm tham khảo do AI chấm","LR","9","8","8.5","returned","2026-12-07T17:17:42.720+07:00","the two formats moved in opposite directions","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TA 8: Nêu đúng hai xu hướng, thời điểm đổi vị trí và chênh lệch cuối kỳ. Nhận định tổng lượt tăng còn thiếu số minh họa.
+CC 9: «By 2020, the gap was much smaller» nối hai mốc bằng một phép so sánh rõ. Trật tự đoạn giữ hai chuỗi số liệu song song.
+LR 8: «digital borrowing had overtaken it» chính xác. «digital items ahead» có thể nhất quán hơn về đại lượng.
+GRA 9: «leaving digital items ahead by 15,000 loans» diễn đạt kết quả bằng mệnh đề phân từ chính xác.","1. Minh họa tổng lượt mượn tăng từ 90.000 lên 125.000.
+2. Đối chiếu chênh lệch 70.000 lượt nghiêng về tài liệu in năm 2010 với 15.000 lượt nghiêng về tài liệu số năm 2025."
+"T1-LINE","Task 1","wp-library-loans-v1","d84053c3-ced2-434a-beaa-12d6507f2b6a","1","d3a967f203a54b13e17ce1e4bf9d23b09d7062ae2062c1fa51905692fd163f26","31a670a7-d8dc-4fb8-9183-647a076c69c5","gemini-3.5-flash-lite","cmxd49qjk0001vpv4bkogl90o","Điểm tham khảo do AI chấm","GRA","9","9","8.5","returned","2026-12-07T17:17:42.720+07:00","the two formats moved in opposite directions","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TA 8: Nêu đúng hai xu hướng, thời điểm đổi vị trí và chênh lệch cuối kỳ. Nhận định tổng lượt tăng còn thiếu số minh họa.
+CC 9: «By 2020, the gap was much smaller» nối hai mốc bằng một phép so sánh rõ. Trật tự đoạn giữ hai chuỗi số liệu song song.
+LR 8: «digital borrowing had overtaken it» chính xác. «digital items ahead» có thể nhất quán hơn về đại lượng.
+GRA 9: «leaving digital items ahead by 15,000 loans» diễn đạt kết quả bằng mệnh đề phân từ chính xác.","1. Minh họa tổng lượt mượn tăng từ 90.000 lên 125.000.
+2. Đối chiếu chênh lệch 70.000 lượt nghiêng về tài liệu in năm 2010 với 15.000 lượt nghiêng về tài liệu số năm 2025."
+"T1-TABLE","Task 1","wp-rail-services-v1","a2854aa0-eb31-41d8-b5b7-781b91673989","1","80af1f1fa63a438315ed908766a931c417737925be3a435f0e94db6d3c727bac","0bb78aea-dd5a-4cf3-9183-0b00712602c0","gemini-3.5-flash-lite","cmxd49tgp0007vpv46shha5af","Điểm tham khảo do AI chấm","TA","9","9","8.5","returned","2026-12-07T17:17:45.351+07:00","the busiest route had the lowest punctuality rate, while the least frequent service had the highest","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TA 9: Nêu đúng xu hướng nghịch và số liệu của cả bốn tuyến.
+CC 8: «The difference between the two routes was therefore 16 percentage points» nối rõ hai tỷ lệ của Valley và Forest. Có thể bớt từ nối ở những chỗ quan hệ đã rõ.
+LR 8: «punctuality rate» và «percentage points» chính xác. «relatively small for some pairs of routes» còn chung.
+GRA 8: «twice as many as Forest, which had just 18» kết hợp so sánh và mệnh đề quan hệ rõ ràng.","1. Viết trực tiếp Lake và Coast chênh bốn điểm phần trăm về tỷ lệ đúng giờ.
+2. Dùng «eight percentage points» thay cho «eight points» để nhất quán về đơn vị."
+"T1-TABLE","Task 1","wp-rail-services-v1","a2854aa0-eb31-41d8-b5b7-781b91673989","1","80af1f1fa63a438315ed908766a931c417737925be3a435f0e94db6d3c727bac","0bb78aea-dd5a-4cf3-9183-0b00712602c0","gemini-3.5-flash-lite","cmxd49tgp0007vpv46shha5af","Điểm tham khảo do AI chấm","CC","9","8","8.5","returned","2026-12-07T17:17:45.351+07:00","the busiest route had the lowest punctuality rate, while the least frequent service had the highest","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TA 9: Nêu đúng xu hướng nghịch và số liệu của cả bốn tuyến.
+CC 8: «The difference between the two routes was therefore 16 percentage points» nối rõ hai tỷ lệ của Valley và Forest. Có thể bớt từ nối ở những chỗ quan hệ đã rõ.
+LR 8: «punctuality rate» và «percentage points» chính xác. «relatively small for some pairs of routes» còn chung.
+GRA 8: «twice as many as Forest, which had just 18» kết hợp so sánh và mệnh đề quan hệ rõ ràng.","1. Viết trực tiếp Lake và Coast chênh bốn điểm phần trăm về tỷ lệ đúng giờ.
+2. Dùng «eight percentage points» thay cho «eight points» để nhất quán về đơn vị."
+"T1-TABLE","Task 1","wp-rail-services-v1","a2854aa0-eb31-41d8-b5b7-781b91673989","1","80af1f1fa63a438315ed908766a931c417737925be3a435f0e94db6d3c727bac","0bb78aea-dd5a-4cf3-9183-0b00712602c0","gemini-3.5-flash-lite","cmxd49tgp0007vpv46shha5af","Điểm tham khảo do AI chấm","LR","9","8","8.5","returned","2026-12-07T17:17:45.351+07:00","the busiest route had the lowest punctuality rate, while the least frequent service had the highest","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TA 9: Nêu đúng xu hướng nghịch và số liệu của cả bốn tuyến.
+CC 8: «The difference between the two routes was therefore 16 percentage points» nối rõ hai tỷ lệ của Valley và Forest. Có thể bớt từ nối ở những chỗ quan hệ đã rõ.
+LR 8: «punctuality rate» và «percentage points» chính xác. «relatively small for some pairs of routes» còn chung.
+GRA 8: «twice as many as Forest, which had just 18» kết hợp so sánh và mệnh đề quan hệ rõ ràng.","1. Viết trực tiếp Lake và Coast chênh bốn điểm phần trăm về tỷ lệ đúng giờ.
+2. Dùng «eight percentage points» thay cho «eight points» để nhất quán về đơn vị."
+"T1-TABLE","Task 1","wp-rail-services-v1","a2854aa0-eb31-41d8-b5b7-781b91673989","1","80af1f1fa63a438315ed908766a931c417737925be3a435f0e94db6d3c727bac","0bb78aea-dd5a-4cf3-9183-0b00712602c0","gemini-3.5-flash-lite","cmxd49tgp0007vpv46shha5af","Điểm tham khảo do AI chấm","GRA","9","8","8.5","returned","2026-12-07T17:17:45.351+07:00","the busiest route had the lowest punctuality rate, while the least frequent service had the highest","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TA 9: Nêu đúng xu hướng nghịch và số liệu của cả bốn tuyến.
+CC 8: «The difference between the two routes was therefore 16 percentage points» nối rõ hai tỷ lệ của Valley và Forest. Có thể bớt từ nối ở những chỗ quan hệ đã rõ.
+LR 8: «punctuality rate» và «percentage points» chính xác. «relatively small for some pairs of routes» còn chung.
+GRA 8: «twice as many as Forest, which had just 18» kết hợp so sánh và mệnh đề quan hệ rõ ràng.","1. Viết trực tiếp Lake và Coast chênh bốn điểm phần trăm về tỷ lệ đúng giờ.
+2. Dùng «eight percentage points» thay cho «eight points» để nhất quán về đơn vị."
+"T1-MAP","Task 1","wp-station-square-v1","e6bcc56d-50e3-4a27-ad36-be3e0ef63af2","1","15fe44831c480ac39ba76213fe60e49eaf03c8b0faee8d8d44c694a6258ace62","3e4553fe-a610-4bfc-94cd-50a89964bd3f","gemini-3.5-flash-lite","cmxd49vi8000dvpv4b7met9t9","Điểm tham khảo do AI chấm","TA","9","8","8","returned","2026-12-07T17:17:47.938+07:00","a cycle hub occupies the former car park site","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TA 8: Nêu đúng hai thay đổi và vị trí của cửa hàng, trạm xe buýt. Thiếu chi tiết lối đi bộ giữ nguyên.
+CC 8: «Below the bus stop» định vị khu vườn theo mốc cố định. «Thus one site on each side changed» lặp ý tổng quan.
+LR 7: «the former car park site» rõ, còn «an area of gardens» và «facilities connected with cars or taxis» kém trực tiếp.
+GRA 8: Cụm «the taxi rank has been replaced with gardens, while the shops are still shown in the lower left» dùng bị động và đối chiếu đúng.","1. Bổ sung lối đi bộ ở giữa quảng trường giữ nguyên ở hai bản đồ.
+2. Gộp ý lặp rồi dùng vị trí tây bắc và đông nam để đối chiếu hai khu thay đổi."
+"T1-MAP","Task 1","wp-station-square-v1","e6bcc56d-50e3-4a27-ad36-be3e0ef63af2","1","15fe44831c480ac39ba76213fe60e49eaf03c8b0faee8d8d44c694a6258ace62","3e4553fe-a610-4bfc-94cd-50a89964bd3f","gemini-3.5-flash-lite","cmxd49vi8000dvpv4b7met9t9","Điểm tham khảo do AI chấm","CC","9","8","8","returned","2026-12-07T17:17:47.938+07:00","a cycle hub occupies the former car park site","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TA 8: Nêu đúng hai thay đổi và vị trí của cửa hàng, trạm xe buýt. Thiếu chi tiết lối đi bộ giữ nguyên.
+CC 8: «Below the bus stop» định vị khu vườn theo mốc cố định. «Thus one site on each side changed» lặp ý tổng quan.
+LR 7: «the former car park site» rõ, còn «an area of gardens» và «facilities connected with cars or taxis» kém trực tiếp.
+GRA 8: Cụm «the taxi rank has been replaced with gardens, while the shops are still shown in the lower left» dùng bị động và đối chiếu đúng.","1. Bổ sung lối đi bộ ở giữa quảng trường giữ nguyên ở hai bản đồ.
+2. Gộp ý lặp rồi dùng vị trí tây bắc và đông nam để đối chiếu hai khu thay đổi."
+"T1-MAP","Task 1","wp-station-square-v1","e6bcc56d-50e3-4a27-ad36-be3e0ef63af2","1","15fe44831c480ac39ba76213fe60e49eaf03c8b0faee8d8d44c694a6258ace62","3e4553fe-a610-4bfc-94cd-50a89964bd3f","gemini-3.5-flash-lite","cmxd49vi8000dvpv4b7met9t9","Điểm tham khảo do AI chấm","LR","8.5","7","8","returned","2026-12-07T17:17:47.938+07:00","a cycle hub occupies the former car park site","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TA 8: Nêu đúng hai thay đổi và vị trí của cửa hàng, trạm xe buýt. Thiếu chi tiết lối đi bộ giữ nguyên.
+CC 8: «Below the bus stop» định vị khu vườn theo mốc cố định. «Thus one site on each side changed» lặp ý tổng quan.
+LR 7: «the former car park site» rõ, còn «an area of gardens» và «facilities connected with cars or taxis» kém trực tiếp.
+GRA 8: Cụm «the taxi rank has been replaced with gardens, while the shops are still shown in the lower left» dùng bị động và đối chiếu đúng.","1. Bổ sung lối đi bộ ở giữa quảng trường giữ nguyên ở hai bản đồ.
+2. Gộp ý lặp rồi dùng vị trí tây bắc và đông nam để đối chiếu hai khu thay đổi."
+"T1-MAP","Task 1","wp-station-square-v1","e6bcc56d-50e3-4a27-ad36-be3e0ef63af2","1","15fe44831c480ac39ba76213fe60e49eaf03c8b0faee8d8d44c694a6258ace62","3e4553fe-a610-4bfc-94cd-50a89964bd3f","gemini-3.5-flash-lite","cmxd49vi8000dvpv4b7met9t9","Điểm tham khảo do AI chấm","GRA","9","8","8","returned","2026-12-07T17:17:47.938+07:00","a cycle hub occupies the former car park site","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TA 8: Nêu đúng hai thay đổi và vị trí của cửa hàng, trạm xe buýt. Thiếu chi tiết lối đi bộ giữ nguyên.
+CC 8: «Below the bus stop» định vị khu vườn theo mốc cố định. «Thus one site on each side changed» lặp ý tổng quan.
+LR 7: «the former car park site» rõ, còn «an area of gardens» và «facilities connected with cars or taxis» kém trực tiếp.
+GRA 8: Cụm «the taxi rank has been replaced with gardens, while the shops are still shown in the lower left» dùng bị động và đối chiếu đúng.","1. Bổ sung lối đi bộ ở giữa quảng trường giữ nguyên ở hai bản đồ.
+2. Gộp ý lặp rồi dùng vị trí tây bắc và đông nam để đối chiếu hai khu thay đổi."
+"T1-PROC","Task 1","wp-paper-cycle-v1","b366888f-2d89-4dd4-99a3-37eb4f68d84e","1","ef9c076ab4b89d107ca14e694af6712da31b7201e144e85e04051b10eeca22c1","2741f0c1-373b-4f9c-8a3d-99e0549e2940","gemini-3.5-flash-lite","cmxd49xph000jvpv4ov8z7rww","Điểm tham khảo do AI chấm","TA","8","8","8","returned","2026-12-07T17:17:51.376+07:00","these sheets are dried and cut","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TA 8: Tường thuật đủ sáu bước theo thứ tự. «dry pieces of paper» kém sát sơ đồ hơn gọi là các tờ giấy mới.
+CC 8: «This produces the pulp used in the next step» làm rõ quan hệ đầu vào và đầu ra. Một số câu ngắn còn rời.
+LR 7: «the paper is shredded and the shreds are mixed with water» dùng thuật ngữ đúng, song «shredded» và «shreds» lặp gần nhau.
+GRA 8: «Their covers and wire are then removed, leaving the paper to be processed separately» kết hợp bị động và mệnh đề phân từ phù hợp.","1. Gọi thành phẩm là «new sheets of paper».
+2. Nối khâu chuẩn bị và tạo bột: «Once the covers and wire have been removed, the paper is shredded and mixed with water to form a pulp.»"
+"T1-PROC","Task 1","wp-paper-cycle-v1","b366888f-2d89-4dd4-99a3-37eb4f68d84e","1","ef9c076ab4b89d107ca14e694af6712da31b7201e144e85e04051b10eeca22c1","2741f0c1-373b-4f9c-8a3d-99e0549e2940","gemini-3.5-flash-lite","cmxd49xph000jvpv4ov8z7rww","Điểm tham khảo do AI chấm","CC","8.5","8","8","returned","2026-12-07T17:17:51.376+07:00","these sheets are dried and cut","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TA 8: Tường thuật đủ sáu bước theo thứ tự. «dry pieces of paper» kém sát sơ đồ hơn gọi là các tờ giấy mới.
+CC 8: «This produces the pulp used in the next step» làm rõ quan hệ đầu vào và đầu ra. Một số câu ngắn còn rời.
+LR 7: «the paper is shredded and the shreds are mixed with water» dùng thuật ngữ đúng, song «shredded» và «shreds» lặp gần nhau.
+GRA 8: «Their covers and wire are then removed, leaving the paper to be processed separately» kết hợp bị động và mệnh đề phân từ phù hợp.","1. Gọi thành phẩm là «new sheets of paper».
+2. Nối khâu chuẩn bị và tạo bột: «Once the covers and wire have been removed, the paper is shredded and mixed with water to form a pulp.»"
+"T1-PROC","Task 1","wp-paper-cycle-v1","b366888f-2d89-4dd4-99a3-37eb4f68d84e","1","ef9c076ab4b89d107ca14e694af6712da31b7201e144e85e04051b10eeca22c1","2741f0c1-373b-4f9c-8a3d-99e0549e2940","gemini-3.5-flash-lite","cmxd49xph000jvpv4ov8z7rww","Điểm tham khảo do AI chấm","LR","8","7","8","returned","2026-12-07T17:17:51.376+07:00","these sheets are dried and cut","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TA 8: Tường thuật đủ sáu bước theo thứ tự. «dry pieces of paper» kém sát sơ đồ hơn gọi là các tờ giấy mới.
+CC 8: «This produces the pulp used in the next step» làm rõ quan hệ đầu vào và đầu ra. Một số câu ngắn còn rời.
+LR 7: «the paper is shredded and the shreds are mixed with water» dùng thuật ngữ đúng, song «shredded» và «shreds» lặp gần nhau.
+GRA 8: «Their covers and wire are then removed, leaving the paper to be processed separately» kết hợp bị động và mệnh đề phân từ phù hợp.","1. Gọi thành phẩm là «new sheets of paper».
+2. Nối khâu chuẩn bị và tạo bột: «Once the covers and wire have been removed, the paper is shredded and mixed with water to form a pulp.»"
+"T1-PROC","Task 1","wp-paper-cycle-v1","b366888f-2d89-4dd4-99a3-37eb4f68d84e","1","ef9c076ab4b89d107ca14e694af6712da31b7201e144e85e04051b10eeca22c1","2741f0c1-373b-4f9c-8a3d-99e0549e2940","gemini-3.5-flash-lite","cmxd49xph000jvpv4ov8z7rww","Điểm tham khảo do AI chấm","GRA","8.5","8","8","returned","2026-12-07T17:17:51.376+07:00","these sheets are dried and cut","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TA 8: Tường thuật đủ sáu bước theo thứ tự. «dry pieces of paper» kém sát sơ đồ hơn gọi là các tờ giấy mới.
+CC 8: «This produces the pulp used in the next step» làm rõ quan hệ đầu vào và đầu ra. Một số câu ngắn còn rời.
+LR 7: «the paper is shredded and the shreds are mixed with water» dùng thuật ngữ đúng, song «shredded» và «shreds» lặp gần nhau.
+GRA 8: «Their covers and wire are then removed, leaving the paper to be processed separately» kết hợp bị động và mệnh đề phân từ phù hợp.","1. Gọi thành phẩm là «new sheets of paper».
+2. Nối khâu chuẩn bị và tạo bột: «Once the covers and wire have been removed, the paper is shredded and mixed with water to form a pulp.»"
+"T2-OP","Task 2","wp-school-kitchen-v1","fec1cfbc-c5b8-4f1b-9d2c-a67d72a62ba1","1","006b4aedc99106a5e477972e8c9fc7608614362d4dc8227fe4a5346dceda7347","6bd5ba4f-065c-4794-9527-304c79ff6507","gemini-3.5-flash-lite","cmxd4a0ld000pvpv4j17i7ayv","Điểm tham khảo do AI chấm","TR","8","8","8.5","returned","2026-12-07T17:17:54.603+07:00","I agree that every secondary school student should learn to prepare a small number of healthy meals.","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TR 8: Quan điểm nhất quán và có phản biện chi phí. Khóa ngắn giải quyết thời lượng rõ hơn bài toán thiếu thiết bị.
+CC 8: «The main objection is that kitchens, ingredients and teaching time all cost money» chuyển đoạn rõ. Có thể nối chặt hơn giữa cơ hội học và lựa chọn nguyên liệu lành mạnh.
+LR 8: «three adaptable dishes» và «make a sensible substitution» cụ thể. Nên dùng «energy content» ở câu mở bài.
+GRA 9: «would give one a useful challenge and the other a starting point» kiểm soát tốt cấu trúc giả định và phép song song.","1. Giải thích cách tổ chức khóa ngắn trong trường thiếu thiết bị, chẳng hạn trạm bếp dùng chung.
+2. Nêu vì sao một nguyên liệu trong ví dụ đậu lăng, trứng hoặc rau vừa đáp ứng mục tiêu dinh dưỡng vừa phù hợp ngân sách."
+"T2-OP","Task 2","wp-school-kitchen-v1","fec1cfbc-c5b8-4f1b-9d2c-a67d72a62ba1","1","006b4aedc99106a5e477972e8c9fc7608614362d4dc8227fe4a5346dceda7347","6bd5ba4f-065c-4794-9527-304c79ff6507","gemini-3.5-flash-lite","cmxd4a0ld000pvpv4j17i7ayv","Điểm tham khảo do AI chấm","CC","8","8","8.5","returned","2026-12-07T17:17:54.603+07:00","I agree that every secondary school student should learn to prepare a small number of healthy meals.","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TR 8: Quan điểm nhất quán và có phản biện chi phí. Khóa ngắn giải quyết thời lượng rõ hơn bài toán thiếu thiết bị.
+CC 8: «The main objection is that kitchens, ingredients and teaching time all cost money» chuyển đoạn rõ. Có thể nối chặt hơn giữa cơ hội học và lựa chọn nguyên liệu lành mạnh.
+LR 8: «three adaptable dishes» và «make a sensible substitution» cụ thể. Nên dùng «energy content» ở câu mở bài.
+GRA 9: «would give one a useful challenge and the other a starting point» kiểm soát tốt cấu trúc giả định và phép song song.","1. Giải thích cách tổ chức khóa ngắn trong trường thiếu thiết bị, chẳng hạn trạm bếp dùng chung.
+2. Nêu vì sao một nguyên liệu trong ví dụ đậu lăng, trứng hoặc rau vừa đáp ứng mục tiêu dinh dưỡng vừa phù hợp ngân sách."
+"T2-OP","Task 2","wp-school-kitchen-v1","fec1cfbc-c5b8-4f1b-9d2c-a67d72a62ba1","1","006b4aedc99106a5e477972e8c9fc7608614362d4dc8227fe4a5346dceda7347","6bd5ba4f-065c-4794-9527-304c79ff6507","gemini-3.5-flash-lite","cmxd4a0ld000pvpv4j17i7ayv","Điểm tham khảo do AI chấm","LR","8","8","8.5","returned","2026-12-07T17:17:54.603+07:00","I agree that every secondary school student should learn to prepare a small number of healthy meals.","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TR 8: Quan điểm nhất quán và có phản biện chi phí. Khóa ngắn giải quyết thời lượng rõ hơn bài toán thiếu thiết bị.
+CC 8: «The main objection is that kitchens, ingredients and teaching time all cost money» chuyển đoạn rõ. Có thể nối chặt hơn giữa cơ hội học và lựa chọn nguyên liệu lành mạnh.
+LR 8: «three adaptable dishes» và «make a sensible substitution» cụ thể. Nên dùng «energy content» ở câu mở bài.
+GRA 9: «would give one a useful challenge and the other a starting point» kiểm soát tốt cấu trúc giả định và phép song song.","1. Giải thích cách tổ chức khóa ngắn trong trường thiếu thiết bị, chẳng hạn trạm bếp dùng chung.
+2. Nêu vì sao một nguyên liệu trong ví dụ đậu lăng, trứng hoặc rau vừa đáp ứng mục tiêu dinh dưỡng vừa phù hợp ngân sách."
+"T2-OP","Task 2","wp-school-kitchen-v1","fec1cfbc-c5b8-4f1b-9d2c-a67d72a62ba1","1","006b4aedc99106a5e477972e8c9fc7608614362d4dc8227fe4a5346dceda7347","6bd5ba4f-065c-4794-9527-304c79ff6507","gemini-3.5-flash-lite","cmxd4a0ld000pvpv4j17i7ayv","Điểm tham khảo do AI chấm","GRA","8","9","8.5","returned","2026-12-07T17:17:54.603+07:00","I agree that every secondary school student should learn to prepare a small number of healthy meals.","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TR 8: Quan điểm nhất quán và có phản biện chi phí. Khóa ngắn giải quyết thời lượng rõ hơn bài toán thiếu thiết bị.
+CC 8: «The main objection is that kitchens, ingredients and teaching time all cost money» chuyển đoạn rõ. Có thể nối chặt hơn giữa cơ hội học và lựa chọn nguyên liệu lành mạnh.
+LR 8: «three adaptable dishes» và «make a sensible substitution» cụ thể. Nên dùng «energy content» ở câu mở bài.
+GRA 9: «would give one a useful challenge and the other a starting point» kiểm soát tốt cấu trúc giả định và phép song song.","1. Giải thích cách tổ chức khóa ngắn trong trường thiếu thiết bị, chẳng hạn trạm bếp dùng chung.
+2. Nêu vì sao một nguyên liệu trong ví dụ đậu lăng, trứng hoặc rau vừa đáp ứng mục tiêu dinh dưỡng vừa phù hợp ngân sách."
+"T2-AD","Task 2","wp-digital-tickets-v1","446f43b1-c67b-49fe-a805-7f752e1dd152","1","390e66a7d73fddad1de35820b5a8dbb34e587076bb5989b047a676bbc076382d","23c6a999-de9e-499b-9beb-a0ede13b14cd","gemini-3.5-flash-lite","cmxd4a2p8000vvpv40o9znp7s","Điểm tham khảo do AI chấm","TR","8","8","8.5","returned","2026-12-07T17:17:57.355+07:00","the gains are too limited to outweigh the difficulties that a compulsory phone ticket creates","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TR 8: Trả lời đúng câu hỏi và minh họa bằng trường hợp hết pin, trẻ đi một mình. Có thể nêu thêm hậu quả khi không xuất trình được vé đã mua.
+CC 8: «Nevertheless, a compulsory system makes the passenger responsible for keeping a working device available throughout the trip» chuyển mạch rõ. Kết luận có thể nhắc lại phép cân nhắc trực tiếp.
+LR 8: «accessible alternative» và «reusable travel card» cụ thể. «spare that person a queue» có thể diễn đạt tự nhiên hơn.
+GRA 9: «A traveller whose battery runs out on the way home might be unable to show an inspector a ticket that has already been paid for» dùng linh hoạt mệnh đề quan hệ và bị động hoàn thành.","1. Nêu một hậu quả cụ thể, chẳng hạn bị chậm chuyến hoặc phải giải trình với nhân viên kiểm vé.
+2. Chốt rằng tiết kiệm thời gian mua vé có giá trị, nhưng khả năng dùng vé đã trả tiền có trọng lượng lớn hơn."
+"T2-AD","Task 2","wp-digital-tickets-v1","446f43b1-c67b-49fe-a805-7f752e1dd152","1","390e66a7d73fddad1de35820b5a8dbb34e587076bb5989b047a676bbc076382d","23c6a999-de9e-499b-9beb-a0ede13b14cd","gemini-3.5-flash-lite","cmxd4a2p8000vvpv40o9znp7s","Điểm tham khảo do AI chấm","CC","8","8","8.5","returned","2026-12-07T17:17:57.355+07:00","the gains are too limited to outweigh the difficulties that a compulsory phone ticket creates","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TR 8: Trả lời đúng câu hỏi và minh họa bằng trường hợp hết pin, trẻ đi một mình. Có thể nêu thêm hậu quả khi không xuất trình được vé đã mua.
+CC 8: «Nevertheless, a compulsory system makes the passenger responsible for keeping a working device available throughout the trip» chuyển mạch rõ. Kết luận có thể nhắc lại phép cân nhắc trực tiếp.
+LR 8: «accessible alternative» và «reusable travel card» cụ thể. «spare that person a queue» có thể diễn đạt tự nhiên hơn.
+GRA 9: «A traveller whose battery runs out on the way home might be unable to show an inspector a ticket that has already been paid for» dùng linh hoạt mệnh đề quan hệ và bị động hoàn thành.","1. Nêu một hậu quả cụ thể, chẳng hạn bị chậm chuyến hoặc phải giải trình với nhân viên kiểm vé.
+2. Chốt rằng tiết kiệm thời gian mua vé có giá trị, nhưng khả năng dùng vé đã trả tiền có trọng lượng lớn hơn."
+"T2-AD","Task 2","wp-digital-tickets-v1","446f43b1-c67b-49fe-a805-7f752e1dd152","1","390e66a7d73fddad1de35820b5a8dbb34e587076bb5989b047a676bbc076382d","23c6a999-de9e-499b-9beb-a0ede13b14cd","gemini-3.5-flash-lite","cmxd4a2p8000vvpv40o9znp7s","Điểm tham khảo do AI chấm","LR","7.5","8","8.5","returned","2026-12-07T17:17:57.355+07:00","the gains are too limited to outweigh the difficulties that a compulsory phone ticket creates","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TR 8: Trả lời đúng câu hỏi và minh họa bằng trường hợp hết pin, trẻ đi một mình. Có thể nêu thêm hậu quả khi không xuất trình được vé đã mua.
+CC 8: «Nevertheless, a compulsory system makes the passenger responsible for keeping a working device available throughout the trip» chuyển mạch rõ. Kết luận có thể nhắc lại phép cân nhắc trực tiếp.
+LR 8: «accessible alternative» và «reusable travel card» cụ thể. «spare that person a queue» có thể diễn đạt tự nhiên hơn.
+GRA 9: «A traveller whose battery runs out on the way home might be unable to show an inspector a ticket that has already been paid for» dùng linh hoạt mệnh đề quan hệ và bị động hoàn thành.","1. Nêu một hậu quả cụ thể, chẳng hạn bị chậm chuyến hoặc phải giải trình với nhân viên kiểm vé.
+2. Chốt rằng tiết kiệm thời gian mua vé có giá trị, nhưng khả năng dùng vé đã trả tiền có trọng lượng lớn hơn."
+"T2-AD","Task 2","wp-digital-tickets-v1","446f43b1-c67b-49fe-a805-7f752e1dd152","1","390e66a7d73fddad1de35820b5a8dbb34e587076bb5989b047a676bbc076382d","23c6a999-de9e-499b-9beb-a0ede13b14cd","gemini-3.5-flash-lite","cmxd4a2p8000vvpv40o9znp7s","Điểm tham khảo do AI chấm","GRA","8","9","8.5","returned","2026-12-07T17:17:57.355+07:00","the gains are too limited to outweigh the difficulties that a compulsory phone ticket creates","Điểm tham khảo do AI chấm. Dữ liệu mô phỏng cho kiểm thử WritePath.
+
+TR 8: Trả lời đúng câu hỏi và minh họa bằng trường hợp hết pin, trẻ đi một mình. Có thể nêu thêm hậu quả khi không xuất trình được vé đã mua.
+CC 8: «Nevertheless, a compulsory system makes the passenger responsible for keeping a working device available throughout the trip» chuyển mạch rõ. Kết luận có thể nhắc lại phép cân nhắc trực tiếp.
+LR 8: «accessible alternative» và «reusable travel card» cụ thể. «spare that person a queue» có thể diễn đạt tự nhiên hơn.
+GRA 9: «A traveller whose battery runs out on the way home might be unable to show an inspector a ticket that has already been paid for» dùng linh hoạt mệnh đề quan hệ và bị động hoàn thành.","1. Nêu một hậu quả cụ thể, chẳng hạn bị chậm chuyến hoặc phải giải trình với nhân viên kiểm vé.
+2. Chốt rằng tiết kiệm thời gian mua vé có giá trị, nhưng khả năng dùng vé đã trả tiền có trọng lượng lớn hơn."

@@ -108,7 +108,7 @@ export function Auth({ kind }: { kind: "login" | "register" | "forgot" | "reset"
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const location=useLocation();
-  const {refresh,changed}=useSession();
+  const {refresh,changed,passwordChanged}=useSession();
   async function submit(e:React.FormEvent){
     e.preventDefault();setError("");setBusy(true);
     try{
@@ -176,6 +176,8 @@ export function Auth({ kind }: { kind: "login" | "register" | "forgot" | "reset"
                 ? "Nhập email bạn đã dùng để đăng ký."
                 : kind === "reset" ? "Nhập và xác nhận mật khẩu mới cho tài khoản." : "Mở lại bài viết và theo dõi tiến độ của bạn."}
           </p>
+          {kind === "login" && passwordChanged &&
+            <p className="notice" role="status">Đã đổi mật khẩu. Hãy đăng nhập bằng mật khẩu mới.</p>}
           {error&&<div className="notice warning" role="alert">{error}</div>}
           {done?<p role="status">{done}</p>:(
             <form onSubmit={submit}>

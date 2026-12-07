@@ -212,15 +212,17 @@ export default function App() {
             <HelpCircle size={18} />
             Trợ giúp & phản hồi
           </Link>
-          <div className="sidebar-profile">
-            <div className="avatar">
+          <NavLink to="/account" className="sidebar-profile" end aria-label="Cài đặt tài khoản"
+            title="Cài đặt tài khoản" onClick={() => setMobile(false)}>
+            <span className="avatar" aria-hidden="true">
               {initials}
-            </div>
-            <div>
+            </span>
+            <span className="sidebar-profile-name">
               <strong>{user.displayName}</strong>
               <small>{label[role]}</small>
-            </div>
-          </div>
+            </span>
+            <Settings2 size={17} className="sidebar-profile-settings" aria-hidden="true" />
+          </NavLink>
         </div>
       </aside>
       <div className="main-shell" inert={mobile}>

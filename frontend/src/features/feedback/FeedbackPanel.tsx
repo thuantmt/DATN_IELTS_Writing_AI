@@ -66,14 +66,19 @@ function Picker(props:Props&{current:string}){
     <Messages key={point} {...props} point={point} pin={()=>setPinned(point)} historical={point!==props.current}/></aside>;
 }
 function Messages({essayId,point,historical,dirty,selection,onTrack,onReturn,pin}:Props&{point:string;historical:boolean;pin:()=>void}){
-  const [chat,setChat]=useState<Chat>({id:null,jobs:[]}),[busy,setBusy]=useState(true),[input,setInput]=useState(""),[error,setError]=useState(""),[reload,setReload]=useState(0);
+  const [chat,setChat]=useState<Chat>({id:null,jobs:[]});
+  const [loading,setLoading]=useState(true),[loadError,setLoadError]=useState("");
+  const [busy,setBusy]=useState(false),[input,setInput]=useState(""),[error,setError]=useState(""),[reload,setReload]=useState(0);
   const replay=useRef({fingerprint:"",key:""}),alive=useRef(true);
   const track=useRef(onTrack);track.current=onTrack;
   const payload=point.startsWith("v:")?{essayId,essayVersionId:point.slice(2)}:{essayId,draftRevision:Number(point.slice(2))};
   useEffect(()=>{
-    let live=true;alive.current=true;setBusy(true);
+    let live=true;alive.current=true;setLoading(true);setLoadError("");
     const q=new URLSearchParams({essayId,[point.startsWith("v:")?"essayVersionId":"draftRevision"]:point.slice(2)});
-    api<Chat>("/conversations?"+q).then(c=>{if(live){setChat(c);setError("");}}).catch(e=>{if(live)setError(message(e));}).finally(()=>{if(live)setBusy(false);});
+    api<Chat>("/conversations?"+q)
+      .then(c=>{if(live){setChat(c);setError("");}})
+      .catch(e=>{if(live)setLoadError(message(e));})
+      .finally(()=>{if(live)setLoading(false);});
     return ()=>{live=false;alive.current=false;};
   },[essayId,point,reload]);
   useEffect(()=>{
@@ -82,8 +87,9 @@ function Messages({essayId,point,historical,dirty,selection,onTrack,onReturn,pin
       if (passage?.range) track.current?.(passage);
     }
   },[chat.jobs,point]);
-  const active=chat.jobs.find(pending),disabled=!!(active||dirty||historical||busy);
-  useEvents(active?.id,j=>setChat(c=>c.id===j.conversationId?{...c,jobs:c.jobs.map(v=>v.id===j.id?j:v)}:c),setError);
+  const active=chat.jobs.find(pending),disabled=!!(active||dirty||historical||busy||loading||loadError);
+  const feedbackError=loadError || error;
+  useEvents(loading || loadError ? undefined : active?.id,j=>setChat(c=>c.id===j.conversationId?{...c,jobs:c.jobs.map(v=>v.id===j.id?j:v)}:c),setError);
   async function send(text:string){
     if(disabled||!text.trim())return;setError("");setBusy(true);
     const range=selection ? {start:selection.start,end:selection.end} : undefined;
@@ -101,12 +107,14 @@ function Messages({essayId,point,historical,dirty,selection,onTrack,onReturn,pin
     }catch(e){if(alive.current)setError(message(e));}finally{if(alive.current)setBusy(false);}
   }
   async function retry(j:Job){setBusy(true);try{await api("/ai/jobs/"+j.id+"/retry",{method:"POST",body:{failedStage:j.stage}});if(alive.current)setReload(n=>n+1);}catch(e){if(alive.current)setError(message(e));}finally{if(alive.current)setBusy(false);}}
-  return <><div className="chat-messages" aria-live="polite" onPointerDown={()=>{if(chat.jobs.length)pin();}}>{!busy&&!chat.jobs.length&&<div className="welcome-message"><Sparkles/><h3>Cùng làm rõ ý tưởng nhé.</h3><p>Chọn một đoạn để nhận góp ý hoặc đặt câu hỏi về cách phát triển luận điểm.</p></div>}
+  return <><div className="chat-messages" aria-live="polite" onPointerDown={()=>{if(chat.jobs.length)pin();}}>
+    {loading && <p role="status">Đang tải hội thoại…</p>}
+    {!loading&&!loadError&&!busy&&!chat.jobs.length&&<div className="welcome-message"><Sparkles/><h3>Cùng làm rõ ý tưởng nhé.</h3><p>Chọn một đoạn để nhận góp ý hoặc đặt câu hỏi về cách phát triển luận điểm.</p></div>}
     {chat.jobs.map(j=>{const passage=chatPassage(j,point);return <div key={j.id}><div className="chat-bubble user">{j.selectedText&&<blockquote>{j.selectedText}</blockquote>}{j.question}</div>
       {(j.answer||j.partialAnswer)&&<div className="chat-bubble assistant">{j.answer||j.partialAnswer}</div>}{pending(j)&&!j.partialAnswer&&<p>Đang chuẩn bị phản hồi…</p>}
       {onReturn&&passage&&<button className="text-link passage-return" onClick={()=>onReturn(passage)}>Quay lại đoạn này</button>}
       {j.status==="failed"&&<p role="alert">{failure(j)} {!historical&&j.attempts<6&&<button className="text-link" disabled={disabled} onClick={()=>void retry(j)}>Thử lại</button>}</p>}</div>;})}</div>
-    {error&&<p role="alert">{error} <button className="text-link" onClick={()=>setReload(n=>n+1)}>Tải lại</button></p>}
+    {feedbackError&&<p role="alert">{feedbackError} <button className="text-link" disabled={loading||busy} onClick={()=>setReload(n=>n+1)}>Tải lại</button></p>}
     {!historical&&<><div className="chat-suggestions"><button disabled={disabled||!selection} onClick={()=>void send("Góp ý cách diễn đạt trong đoạn đã chọn.")}>Góp ý đoạn đã chọn</button></div>
       <form className="chat-input" onSubmit={e=>{e.preventDefault();void send(input);}}><input aria-label="Câu hỏi cho AI" placeholder="Bạn muốn cải thiện điều gì?" maxLength={3000} value={input} onChange={e=>setInput(e.target.value)}/><button disabled={disabled||!input.trim()} aria-label="Gửi câu hỏi"><Send size={17}/></button></form></>}
     <p className="chat-disclaimer">{historical?"Đang xem hội thoại cũ. Chọn bản nháp mới nhất để hỏi tiếp.":dirty?"Đang chờ lưu bản nháp trước khi gửi câu hỏi.":"Góp ý AI không dùng lượt giảng viên."}</p></>;
@@ -117,21 +125,27 @@ type EvaluationProps = {
 };
 export function EvaluationPanel(props:EvaluationProps){return <Scores key={props.version.id} {...props}/>;}
 function Scores({version:{id:version,versionNo,text:submittedText},onEvidence}:EvaluationProps){
-  const [job,setJob]=useState<Job|null>(null),[busy,setBusy]=useState(true),[error,setError]=useState(""),[reload,setReload]=useState(0);const alive=useRef(true);
+  const [job,setJob]=useState<Job|null>(null);
+  const [loading,setLoading]=useState(true),[loadError,setLoadError]=useState("");
+  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[reload,setReload]=useState(0);
+  const alive=useRef(true);
   const [length,setLength]=useState<GradingLength|null>(null);
   const [snapshot,setSnapshot]=useState<string>();
   const [highlight,setHighlight]=useState<EvidenceAnchor>();
   const text=submittedText??snapshot;
   const hasEvidence=!!(job?.scoring || job?.explanation);
   const canRequest=length!==null && length.wordCount>=length.minimumGradingWords;
+  const disabled=!!(busy||loading||loadError);
+  const feedbackError=loadError || error;
   useEffect(()=>{
     let live=true;
     alive.current=true;
-    setBusy(true);
+    setLoading(true);
+    setLoadError("");
     api<{job:Job|null;length:GradingLength}>("/ai/evaluations?essayVersionId="+encodeURIComponent(version)+"&includeLength=true")
       .then(result=>{if(live){setJob(result.job?.essayVersionId===version?result.job:null);setLength(result.length);setError("");}})
-      .catch(e=>{if(live)setError(message(e));})
-      .finally(()=>{if(live)setBusy(false);});
+      .catch(e=>{if(live)setLoadError(message(e));})
+      .finally(()=>{if(live)setLoading(false);});
     return ()=>{live=false;alive.current=false;};
   },[version,reload]);
   useEffect(()=>{
@@ -142,8 +156,8 @@ function Scores({version:{id:version,versionNo,text:submittedText},onEvidence}:E
     }).catch(()=>{});
     return ()=>{live=false;};
   },[hasEvidence,text,version]);
-  useEvents(job&&pending(job)?job.id:undefined,j=>{if(j.essayVersionId===version)setJob(j);},setError);
-  async function start(){if(busy || (!job && !canRequest))return;setBusy(true);setError("");try{
+  useEvents(!loading && !loadError && job && pending(job) ? job.id : undefined,j=>{if(j.essayVersionId===version)setJob(j);},setError);
+  async function start(){if(disabled || (!job && !canRequest))return;setBusy(true);setError("");try{
     const {jobId}=job?await api<{jobId:string}>("/ai/jobs/"+job.id+"/retry",{method:"POST",body:{failedStage:job.stage}}):await api<{jobId:string}>("/ai/evaluations",{method:"POST",body:{essayVersionId:version}});
     const next=await api<Job>("/ai/jobs/"+jobId);if(alive.current && next.essayVersionId===version)setJob(next);
   }catch(e){if(alive.current)setError(message(e));}finally{if(alive.current)setBusy(false);}}
@@ -156,13 +170,14 @@ function Scores({version:{id:version,versionNo,text:submittedText},onEvidence}:E
         else setHighlight({...anchor});
       }}>{row.evidence}</button> : row.evidence}</blockquote>;
   }
-  return <section className="card"><h3>Band AI ước lượng</h3>{error&&<p role="alert">{error} <button className="text-link" onClick={()=>setReload(n=>n+1)}>Tải lại</button></p>}
+  return <section className="card"><h3>Band AI ước lượng</h3>
+    {feedbackError&&<p role="alert">{feedbackError} <button className="text-link" disabled={loading||busy} onClick={()=>setReload(n=>n+1)}>Tải lại</button></p>}
     {length&&<GradingWordCount length={length} showMinimum={!job}/>}
-    {!job&&<button className="button secondary" disabled={busy || !canRequest} onClick={()=>void start()}>{busy?"Đang tải…":"Đánh giá phiên bản này"}</button>}
+    {!job&&<button className="button secondary" disabled={disabled || !canRequest} onClick={()=>void start()}>{loading?"Đang tải…":busy?"Đang gửi…":"Đánh giá phiên bản này"}</button>}
     {job&&<><p className="small muted">{job.model} · {job.rubricVersion} · {job.promptVersion}</p>{job.scoring?.criteria.map(s=><div key={s.criterion}><strong>{s.criterion} · {s.score.toFixed(1)}</strong>{quote(s)}<p>{s.reason}</p></div>)}
       {job.explanation&&<><h4>Ưu tiên khi sửa bài</h4><p>{job.explanation.summary}</p><ol>{job.explanation.priorities.map((p,i)=><li key={i}>{quote(p)}{p.suggestion}</li>)}</ol></>}
       {pending(job)&&<p role="status">{job.stage==="explanation"?"Đang giải thích kết quả…":"Đang đánh giá bốn tiêu chí…"}</p>}
-      {job.status==="failed"&&<p role="alert">{failure(job)} {job.attempts<6&&<button className="text-link" disabled={busy} onClick={()=>void start()}>{job.scoring?"Thử lại phần giải thích":"Thử đánh giá lại"}</button>}</p>}</>}
+      {job.status==="failed"&&<p role="alert">{failure(job)} {job.attempts<6&&<button className="text-link" disabled={disabled} onClick={()=>void start()}>{job.scoring?"Thử lại phần giải thích":"Thử đánh giá lại"}</button>}</p>}</>}
     {highlight && text!==undefined && <Modal title={"Bản nộp V"+versionNo} onClose={()=>setHighlight(undefined)}>
       <SubmittedEssay text={text} highlight={highlight}/>
     </Modal>}

@@ -8,6 +8,18 @@ import { accountProfile } from "./account-profile";
 import { appOrigin,cookieSecure,userFields } from "./session.middleware";
 import { digest,displayNameOf,emailOf,hashPassword,newPassword,secret,verifyPassword } from "./password";
 
+function clearSessionCookies(res: Response) {
+  const options = { path: "/", secure: cookieSecure(), sameSite: "lax" as const };
+  res.clearCookie("wp_session", { ...options, httpOnly: true });
+  res.clearCookie("wp_csrf", options);
+}
+
+async function replacePassword(tx: Prisma.TransactionClient, userId: string, passwordHash: string) {
+  await tx.user.update({ where: { id: userId }, data: { passwordHash } });
+  await tx.session.deleteMany({ where: { userId } });
+  await tx.passwordReset.deleteMany({ where: { userId } });
+}
+
 @Controller()
 export class AuthController {
   constructor(private readonly db: PrismaService) {}
@@ -53,11 +65,70 @@ export class AuthController {
   @Roles() @Get("me/profile") profile(@CurrentUser() user:Principal) {
     return accountProfile(this.db,user.id);
   }
+  @Roles() @HttpCode(200) @Post("me/password")
+  async changePassword(
+    @CurrentUser() actor: Principal,
+    @Body() body: { currentPassword?: unknown; password?: unknown; confirmPassword?: unknown },
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const expired = () => new UnauthorizedException("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+    if (!req.sessionId) throw expired();
+    const sessionId = req.sessionId;
+    this.limit("password-change:" + actor.id);
+
+    const currentPassword = body?.currentPassword;
+    if (typeof currentPassword !== "string" || !currentPassword || currentPassword.length > 128) {
+      throw new BadRequestException({
+        message: "Kiểm tra mật khẩu hiện tại.",
+        fields: { currentPassword: "Hãy nhập mật khẩu hiện tại, tối đa 128 ký tự." },
+      });
+    }
+    if (typeof body.confirmPassword !== "string" || body.password !== body.confirmPassword) {
+      throw new BadRequestException({
+        message: "Xác nhận mật khẩu mới chưa khớp.",
+        fields: { confirmPassword: "Nhập lại đúng mật khẩu mới." },
+      });
+    }
+    const password = newPassword(body.password, body.confirmPassword);
+    const where = { id: actor.id };
+    const select = { active: true, passwordHash: true };
+    const before = await this.db.user.findUnique({ where, select });
+    if (!before?.active) throw expired();
+    const verified = await verifyPassword(currentPassword, before.passwordHash);
+    const passwordHash = verified && password !== currentPassword ? await hashPassword(password) : null;
+
+    await this.db.$transaction(async tx => {
+      // Recheck the password and possession of the session after taking the login/reset lock.
+      await tx.$queryRaw`SELECT id FROM users WHERE id=${actor.id} FOR UPDATE`;
+      const current = await tx.user.findUnique({ where, select });
+      const session = await tx.session.findFirst({
+        where: { id: sessionId, userId: actor.id, expiresAt: { gt: new Date() } },
+        select: { id: true },
+      });
+      if (!session || !current?.active || current.passwordHash !== before.passwordHash) throw expired();
+      if (!verified) {
+        throw new BadRequestException({
+          message: "Mật khẩu hiện tại không đúng.",
+          fields: { currentPassword: "Mật khẩu hiện tại không đúng." },
+        });
+      }
+      if (passwordHash === null) {
+        throw new BadRequestException({
+          message: "Mật khẩu mới phải khác mật khẩu hiện tại.",
+          fields: { password: "Hãy chọn một mật khẩu khác." },
+        });
+      }
+      await replacePassword(tx, actor.id, passwordHash);
+    });
+
+    clearSessionCookies(res);
+    return { updated: true };
+  }
   @Roles() @HttpCode(200) @Post("auth/logout")
   async logout(@Req() req:Request,@Res({passthrough:true}) res:Response) {
     await this.db.session.deleteMany({where:{id:req.sessionId!}});
-    const options={path:"/",secure:cookieSecure(),sameSite:"lax" as const};
-    res.clearCookie("wp_session",{...options,httpOnly:true});res.clearCookie("wp_csrf",options);
+    clearSessionCookies(res);
     return {revoked:true};
   }
   @HttpCode(200) @Post("auth/password-reset")
@@ -94,9 +165,7 @@ export class AuthController {
       await tx.$queryRaw`SELECT id FROM users WHERE id=${record.userId} FOR UPDATE`;
       const used=await tx.passwordReset.deleteMany({where:{tokenHash,expiresAt:{gt:new Date()},user:{active:true}}});
       if(!used.count) throw new BadRequestException("Liên kết đã hết hạn hoặc đã sử dụng.");
-      await tx.user.update({where:{id:record.userId},data:{passwordHash:hash}});
-      await tx.session.deleteMany({where:{userId:record.userId}});
-      await tx.passwordReset.deleteMany({where:{userId:record.userId}});
+      await replacePassword(tx, record.userId, hash);
     });
     return {updated:true};
   }

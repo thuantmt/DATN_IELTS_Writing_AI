@@ -54,6 +54,56 @@ test("Public signup, cookie sessions, permissions, lock, logout and missing SMTP
   assert.equal((await api(url,"/auth/password-reset",{method:"POST",body:{email}})).status,503);
 });
 
+test("Changing your password verifies the current one and revokes sessions and reset links atomically", async t => {
+  const { url, db } = await startServer(t);
+  const account = await registerLearner(url);
+  const otherSession = await login(url, account.email, account.password);
+  const nextPassword = randomUUID();
+  const competingPassword = randomUUID();
+  const resetToken = randomUUID().replaceAll("-", "").repeat(2);
+  const { digest } = require("../dist/auth/password");
+  await db.passwordReset.create({ data: {
+    userId: account.id, tokenHash: digest(resetToken), expiresAt: new Date(Date.now() + 60000),
+  } });
+
+  const body = { currentPassword: account.password, password: nextPassword, confirmPassword: nextPassword };
+  const change = (actor, input = body) => api(url, "/me/password", { method: "POST", actor, body: input });
+  assert.equal((await change(undefined)).status, 401);
+  assert.equal((await change({ ...account, csrf: "wrong" })).status, 403);
+  const wrong = await change(account, { ...body, currentPassword: "incorrect" });
+  assert.equal(wrong.status, 400);
+  assert.ok(wrong.error.fields.currentPassword);
+  const mismatch = await change(account, { ...body, confirmPassword: "different" });
+  assert.equal(mismatch.status, 400);
+  assert.ok(mismatch.error.fields.confirmPassword);
+  const short = await change(account, { ...body, password: "short", confirmPassword: "short" });
+  assert.equal(short.status, 400);
+  assert.ok(short.error.fields.password);
+  const same = await change(account, { ...body, password: account.password, confirmPassword: account.password });
+  assert.equal(same.status, 400);
+  assert.ok(same.error.fields.password);
+  assert.equal((await api(url, "/me", { actor: otherSession })).status, 200);
+
+  const [first, second] = await Promise.all([
+    change(account),
+    change(otherSession, { ...body, password: competingPassword, confirmPassword: competingPassword }),
+  ]);
+  assert.deepEqual([first.status, second.status].sort(), [200, 401]);
+  const winner = first.status === 200 ? first : second;
+  assert.equal(winner.data.updated, true);
+  assert.ok(winner.headers.getSetCookie().some(cookie => cookie.startsWith("wp_session=;")));
+  assert.ok(winner.headers.getSetCookie().some(cookie => cookie.startsWith("wp_csrf=;")));
+  assert.equal((await api(url, "/me", { actor: account })).status, 401);
+  assert.equal((await api(url, "/me", { actor: otherSession })).status, 401);
+  assert.equal(await db.passwordReset.count({ where: { userId: account.id } }), 0);
+  assert.equal((await api(url, "/auth/password-reset/confirm", { method: "POST",
+    body: { token: resetToken, password: nextPassword, confirmPassword: nextPassword } })).status, 400);
+  assert.equal((await api(url, "/auth/login", { method: "POST",
+    body: { email: account.email, password: account.password } })).status, 401);
+  const signedIn = await login(url, account.email, first.status === 200 ? nextPassword : competingPassword);
+  assert.equal(signedIn.id, account.id);
+});
+
 test("SMTP local delivers an expiring single-use link and changing the password revokes other sessions",async t=>{
   const inbox=[];
   const smtp=new SMTPServer({

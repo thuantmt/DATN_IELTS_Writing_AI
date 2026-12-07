@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../../shared/api/client";
 import { Badge, Empty, Heading, Modal } from "../../shared/components/ui";
-import type { Enrollment, GroupInfo, Person, Version } from "./service";
+import type { Enrollment, Version } from "./service";
+import { getGroupAssignments, type GroupData, type Week } from "../../shared/api/groups";
 import {
   dateTime,
   post,
@@ -13,35 +14,6 @@ import {
   useResource,
 } from "./service";
 
-type Week = {
-  id: string;
-  title: string;
-  week: number;
-  mode: string;
-  questionVersionId: string;
-  questionVersion: { questionId: string; title: string };
-  opensAt: string | null;
-  dueAt: string | null;
-  submissions: {
-    id: string;
-    learner: Person;
-    submittedAt: string;
-    essayVersionId: string;
-    enrollmentId: string;
-  }[];
-};
-type GroupData = {
-  exercises: {id:string;enrollmentId:string;instruction:string;answer:string|null;submittedAt:string|null;questionVersion:{title:string}}[];
-  group: GroupInfo;
-  enrollment: Enrollment | null;
-  members: {
-    id: string;
-    learner: Person;
-    startsAt: string;
-    expiresAt: string;
-  }[];
-  assignments: Week[];
-};
 function ExtraExercises({groupId,data,teacher,reload}:{groupId:string;data:GroupData;teacher:boolean;reload:()=>void}){
   const action=useAction();
   const [editing,setEditing]=useState(false);
@@ -85,7 +57,7 @@ export function GroupView({
   const resource = useResource(
     () =>
       Promise.all([
-        api<GroupData>("/groups/" + groupId + "/assignments"),
+        getGroupAssignments(groupId),
         teacher
           ? Promise.resolve([] as Version[])
           : loadRows<Version>("/me/review-versions"),

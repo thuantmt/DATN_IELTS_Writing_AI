@@ -66,6 +66,50 @@ async function startBrowser(t,overrides={}) {
   t.after(()=>browser.close());
   return {origin, service, browser};
 }
+test("Edge: account settings change passwords from the sidebar on desktop and mobile", { timeout: 90000 }, async t => {
+  const { origin, service, browser } = await startBrowser(t);
+  const learner = await registerLearner(service.url);
+  const nextPassword = randomUUID();
+  const desktop = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await signIn(desktop, origin, learner);
+  await desktop.getByRole("link", { name: "Cài đặt tài khoản", exact: true }).press("Enter");
+  const desktopForm = desktop.getByRole("region", { name: "Đổi mật khẩu" });
+  await desktopForm.waitFor();
+  await desktopForm.getByLabel("Mật khẩu hiện tại", { exact: true }).fill("wrong-password");
+  await desktopForm.getByLabel("Mật khẩu mới", { exact: true }).fill(nextPassword);
+  await desktopForm.getByLabel("Xác nhận mật khẩu mới", { exact: true }).fill("different");
+  await desktopForm.getByRole("button", { name: "Đổi mật khẩu", exact: true }).click();
+  await desktopForm.getByText("Nhập lại đúng mật khẩu mới.").waitFor();
+  await desktopForm.getByLabel("Xác nhận mật khẩu mới", { exact: true }).fill(nextPassword);
+  await desktopForm.getByRole("button", { name: "Đổi mật khẩu", exact: true }).click();
+  await desktopForm.getByText("Mật khẩu hiện tại không đúng.").waitFor();
+
+  const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await signIn(mobile, origin, learner);
+  const menu = mobile.getByRole("button", { name: "Mở menu" });
+  await menu.click();
+  await mobile.getByRole("link", { name: "Cài đặt tài khoản", exact: true }).click();
+  const form = mobile.getByRole("region", { name: "Đổi mật khẩu" });
+  await form.waitFor();
+  assert.equal(await menu.getAttribute("aria-expanded"), "false");
+  const current = form.getByLabel("Mật khẩu hiện tại", { exact: true });
+  await current.fill(learner.password);
+  await form.getByRole("button", { name: "Hiện mật khẩu hiện tại" }).click();
+  assert.equal(await current.getAttribute("type"), "text");
+  await form.getByRole("button", { name: "Ẩn mật khẩu hiện tại" }).click();
+  assert.equal(await current.getAttribute("type"), "password");
+  await form.getByLabel("Mật khẩu mới", { exact: true }).fill(nextPassword);
+  await form.getByLabel("Xác nhận mật khẩu mới", { exact: true }).fill(nextPassword);
+  const changed = mobile.waitForResponse(response => response.url() === origin + "/api/v1/me/password");
+  await form.getByRole("button", { name: "Đổi mật khẩu", exact: true }).click();
+  assert.equal((await changed).status(), 200);
+  await mobile.waitForURL(origin + "/login");
+  await mobile.getByRole("status").filter({ hasText: "Đã đổi mật khẩu." }).waitFor({timeout: 4000});
+  await desktop.reload();
+  await desktop.waitForURL(origin + "/login");
+  await signIn(mobile, origin, { ...learner, password: nextPassword });
+});
+
 test("Edge: progress shows each scored version and opens the matching submission", {timeout:60000}, async t=>{
   const {origin, service, browser}=await startBrowser(t);
   const {db, url}=service;
@@ -199,6 +243,19 @@ test("Edge: grading word count follows the selected version and preserves earlie
     else assert.equal(await scope.getByText(/Cần ít nhất 50 từ|Dưới mốc/).count(),0);
   }
   const openAi=item=>page.goto(origin+"/history?essay="+item.essayId+"&version="+item.id);
+  const evaluationUrl = "**/api/v1/ai/evaluations?*";
+  const evaluationError = "Tạm thời chưa tải được kết quả chấm.";
+  await page.route(evaluationUrl,route=>route.fulfill({status:503,json:{error:{message:evaluationError}}}));
+  await openAi(eligible);
+  const evaluationAlert = dialog.getByRole("alert").filter({hasText:evaluationError});
+  await evaluationAlert.waitFor();
+  const evaluationButton = dialog.getByRole("button",{name:"Đánh giá phiên bản này"});
+  assert.equal(await evaluationButton.isDisabled(),true);
+  await page.unroute(evaluationUrl);
+  await evaluationAlert.getByRole("button",{name:"Tải lại",exact:true}).click();
+  await checkLength(dialog,evaluationButton,cases[1]);
+  assert.equal(await evaluationAlert.count(),0);
+
   for(const c of cases){
     await openAi(c.item);
     await checkLength(dialog,dialog.getByRole("button",{name:"Đánh giá phiên bản này"}),c);
@@ -252,10 +309,28 @@ test("Edge: chat returns to the selected duplicate after reload and reports an e
   const page=await browser.newPage({viewport:{width:390,height:740}});
   page.setDefaultTimeout(12000);
   await signIn(page,origin,learner);
+  const conversationUrl = "**/api/v1/conversations?*";
+  const conversationError = "Tạm thời chưa tải được hội thoại.";
+  await page.route(conversationUrl,route=>route.fulfill({status:503,json:{error:{message:conversationError}}}));
   await page.goto(origin+"/write/"+essay.id);
   const editor=page.getByRole("textbox",{name:"Nội dung bài viết"});
   const feedback=page.locator("summary").filter({hasText:"Phản hồi AI"});
   const jump=page.getByRole("button",{name:"Quay lại đoạn này"});
+  await feedback.click();
+  const conversationAlert = page.getByRole("alert").filter({hasText:conversationError});
+  await conversationAlert.waitFor();
+  const question = page.getByRole("textbox",{name:"Câu hỏi cho AI"});
+  const send = page.getByRole("button",{name:"Gửi câu hỏi"});
+  await question.fill("Làm sao để phát triển luận điểm này?");
+  assert.equal(await send.isDisabled(),true);
+  const welcome = page.getByRole("heading",{name:"Cùng làm rõ ý tưởng nhé."});
+  assert.equal(await welcome.count(),0);
+  await page.unroute(conversationUrl);
+  await conversationAlert.getByRole("button",{name:"Tải lại",exact:true}).click();
+  await welcome.waitFor();
+  assert.equal(await send.isEnabled(),true);
+  await question.clear();
+
   const normalizedStart=original.replace(/\r\n/g,"\n").lastIndexOf(quote);
   await editor.evaluate((node,{start,length})=>{
     node.focus();node.setSelectionRange(start,start+length);

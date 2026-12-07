@@ -1,0 +1,374 @@
+erDiagram
+  ai_conversations {
+    String id PK
+    String essayId FK
+    String essayVersionId FK
+    Int revision
+    String contextKey
+    String text
+    DateTime createdAt
+  }
+  ai_jobs {
+    String id PK
+    String ownerId FK
+    String essayVersionId FK
+    String conversationId FK
+    String operationKey
+    String requestHash
+    String kind
+    String status
+    String stage
+    String question
+    String selectedText
+    Json input
+    Json scoring
+    Json explanation
+    String answer
+    String partialAnswer
+    String errorCode
+    String model
+    String providerBase
+    String promptVersion
+    String rubricVersion
+    String configId FK
+    Int attempts
+    String lease
+    DateTime leaseUntil
+    DateTime createdAt
+    DateTime updatedAt
+  }
+  editorial_assignments {
+    String id PK
+    String authorId FK
+    String assignedById FK
+    String task
+    String brief
+    DateTime dueAt
+    DateTime createdAt
+    String questionVersionId FK
+  }
+  editorial_events {
+    String id PK
+    String actorId FK
+    String questionVersionId FK
+    String action
+    String reason
+    DateTime createdAt
+  }
+  taxonomy_items {
+    String id PK
+    String kind
+    String code
+    String label
+    Boolean active
+    DateTime createdAt
+  }
+  ai_configs {
+    String id PK
+    String label
+    String model
+    String instructions
+    DateTime createdAt
+    String createdById
+    DateTime testedAt
+    String testedTask
+    DateTime activatedAt
+    Boolean active
+  }
+  ai_invocations {
+    String id PK
+    String jobId FK
+    String configId FK
+    String stage
+    String model
+    DateTime startedAt
+    DateTime finishedAt
+    Int httpStatus
+    Int inputTokens
+    Int outputTokens
+    Int totalTokens
+    Decimal cost
+    String currency
+  }
+  users {
+    String id PK
+    String email
+    String displayName
+    String passwordHash
+    String role
+    Boolean active
+    DateTime createdAt
+  }
+  sessions {
+    String id PK
+    String tokenHash
+    String csrfHash
+    String userId FK
+    DateTime expiresAt
+  }
+  password_resets {
+    String tokenHash PK
+    String userId FK
+    DateTime expiresAt
+  }
+  teacher_permissions {
+    String userId FK
+    String task
+    Boolean author
+    Boolean review
+    Boolean mark
+  }
+  account_events {
+    String id PK
+    String actorId FK
+    String subjectId
+    String reason
+    String action
+    DateTime createdAt
+  }
+  products {
+    String id PK
+    String kind
+    String title
+    Int priceVnd
+    Int credits
+    Int durationDays
+    String task
+    String groupId FK
+  }
+  course_groups {
+    String id PK
+    String name
+    String courseTitle
+    String teacherId FK
+  }
+  payment_methods {
+    String id PK
+    String label
+    Boolean enabled
+  }
+  orders {
+    String contactName
+    String contactEmail
+    Int amountVnd
+    String paymentMethodId FK
+    String id PK
+    String learnerId FK
+    String productId FK
+    String key
+    String status
+    String kind
+    String title
+    Int credits
+    Int durationDays
+    String task
+    String groupId
+    String reference
+    String reason
+    String handledById FK
+    DateTime handledAt
+    DateTime createdAt
+  }
+  enrollments {
+    String id PK
+    String learnerId FK
+    String groupId FK
+    String orderId FK
+    DateTime startsAt
+    DateTime expiresAt
+  }
+  group_exercises {
+    String id PK
+    String enrollmentId FK
+    String teacherId FK
+    String questionVersionId FK
+    String key
+    String instruction
+    String answer
+    DateTime createdAt
+    DateTime submittedAt
+  }
+  credit_grants {
+    String id PK
+    String learnerId FK
+    String orderId FK
+    String kind
+    String task
+    Int issued
+    Int remaining
+    DateTime expiresAt
+  }
+  credit_ledger {
+    String id PK
+    String grantId FK
+    String eventKey
+    String reviewId FK
+    Int delta
+    String reason
+    DateTime createdAt
+  }
+  assignments {
+    String id PK
+    String groupId FK
+    String questionVersionId FK
+    String title
+    Int week
+    String mode
+    DateTime opensAt
+    DateTime dueAt
+  }
+  assignment_submissions {
+    String id PK
+    String assignmentId FK
+    String enrollmentId FK
+    String learnerId FK
+    String essayVersionId FK
+    DateTime submittedAt
+  }
+  review_requests {
+    String id PK
+    String learnerId FK
+    String essayVersionId FK
+    String creditGrantId FK
+    String assignedTeacherId FK
+    String key
+    String task
+    String status
+    String reason
+    DateTime createdAt
+    DateTime dueAt
+    DateTime returnedAt
+  }
+  review_events {
+    String id PK
+    String reviewId FK
+    String actorId FK
+    String action
+    String reason
+    String teacherId
+    DateTime createdAt
+  }
+  teacher_evaluations {
+    String reviewId PK
+    Json scores
+    String evidence
+    String note
+    String suggestion
+    DateTime publishedAt
+  }
+  support_tickets {
+    String id PK
+    String userId FK
+    String questionId FK
+    String jobId FK
+    String resolvedById FK
+    String text
+    String status
+    DateTime createdAt
+    DateTime resolvedAt
+  }
+  support_attachments {
+    String ticketId PK
+    String name
+    String mime
+    Bytes bytes
+  }
+  notifications {
+    String id PK
+    String eventKey
+    String kind
+    String title
+    String body
+    String target
+    String senderId
+    String senderName
+    String senderRole
+    DateTime createdAt
+  }
+  notification_deliveries {
+    String id PK
+    String notificationId FK
+    String recipientId FK
+    DateTime readAt
+  }
+  operation_locks {
+    String id PK
+  }
+  questions {
+    String id PK
+  }
+  question_versions {
+    String id PK
+    String questionId FK
+    Int versionNo
+    String title
+    String task
+    String type
+    String topic
+    Json skills
+    String prompt
+    String source
+    String rights
+    String imageUrl
+    Json referenceData
+    Boolean premium
+    String status
+    String authorId FK
+    String reviewerId FK
+    String rationale
+    DateTime createdAt
+  }
+  assessment_sessions {
+    String id PK
+    String learnerId FK
+    String purpose
+    DateTime startedAt
+    DateTime deadline
+    DateTime submittedAt
+  }
+  essays {
+    String id PK
+    String learnerId FK
+    String questionVersionId FK
+    String assessmentSessionId FK
+    String mode
+    DateTime createdAt
+  }
+  drafts {
+    String essayId PK
+    String text
+    String outline
+    Int revision
+    DateTime savedAt
+  }
+  essay_versions {
+    String id PK
+    String essayId FK
+    Int versionNo
+    String parentVersionId FK
+    Int draftRevision
+    String text
+    DateTime createdAt
+    String contentHash
+  }
+  version_submission_keys {
+    String id PK
+    String learnerId
+    String key
+    String fingerprint
+    String versionId FK
+  }
+  learner_preferences {
+    String learnerId PK
+    Float targetBand
+    String feedbackLanguage
+  }
+  question_versions ||--o{ editorial_assignments : "questionVersion"
+  users ||--o{ teacher_permissions : "user"
+  orders ||--o{ enrollments : "order"
+  orders ||--o{ credit_grants : "order"
+  review_requests ||--o{ teacher_evaluations : "review"
+  support_tickets ||--o{ support_attachments : "ticket"
+  users ||--o{ notification_deliveries : "recipient"
+  essays ||--o{ drafts : "essay"
+  users ||--o{ learner_preferences : "learner"

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../shared/api/client";
 import type { GradingLength } from "../../shared/components/GradingWordCount";
-export type Person = { id: string; displayName: string };
+import type { Person } from "../../shared/api/groups";
+export type { Enrollment, GroupInfo, Person } from "../../shared/api/groups";
 export type PaymentMethod = { id: string; label: string };
 export type Product = {
   priceVnd: number;
@@ -43,19 +44,6 @@ export type Credit = {
   task: string | null;
   remaining: number;
   expiresAt: string | null;
-};
-export type GroupInfo = {
-  id: string;
-  name: string;
-  courseTitle: string;
-  teacher: Person | null;
-};
-export type Enrollment = {
-  id: string;
-  groupId: string;
-  expiresAt: string;
-  startsAt: string;
-  group: GroupInfo;
 };
 export type Version = {
   id: string;

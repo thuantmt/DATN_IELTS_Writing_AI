@@ -3,6 +3,7 @@ import { api } from "../../shared/api/client";
 import type { User } from "../../shared/api/session";
 import { Heading } from "../../shared/components/ui";
 import { State, useResource } from "../courses/service";
+import { ChangePasswordForm } from "./ChangePasswordForm";
 import "./accounts.css";
 
 export type Permission = {task:string;author:boolean;review:boolean;mark:boolean};
@@ -60,5 +61,6 @@ export function MyAccount(){
   const resource=useResource(()=>api<AccountProfile>("/me/profile"));
   if(!resource.data) return <State resource={resource}/>;
   return <><Heading title={"Tài khoản "+roleNames[resource.data.role].toLocaleLowerCase("vi")} />
-    <ProfileDetails profile={resource.data} personal/></>;
+    <ProfileDetails profile={resource.data} personal/>
+    <ChangePasswordForm /></>;
 }

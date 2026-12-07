@@ -3,6 +3,7 @@ import { diffWordsWithSpace } from 'diff';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, LockKeyhole, Target } from 'lucide-react';
 import { api } from '../../shared/api/client';
+import { ResultsCard, WeeklyProgressCard } from './ProgressOverview';
 import { useSession } from '../../shared/api/session';
 import { Heading, Badge, Modal, Empty, DateLabel, SectionTitle } from '../../shared/components/ui';
 import { EvaluationPanel, FeedbackPanel, type ChatPassage } from '../feedback/FeedbackPanel';
@@ -136,30 +137,62 @@ const assessmentTaskLabels: Record<AssessmentTaskStatus,string> = {
 };
 function ProgressBody({data,refresh,refreshing,refreshError}:{data:ProgressData;refresh:()=>void;refreshing:boolean;refreshError?:string}){
   const [target,setTarget]=useState(data.targetBand),[language,setLanguage]=useState(data.feedbackLanguage);
+  const [savedTarget,setSavedTarget]=useState(data.targetBand);
   const [status,setStatus]=useState(''),[busy,setBusy]=useState(false);
-  const [task,setTask]=useState('Task 2'),[mode,setMode]=useState('test'),[source,setSource]=useState('AI');
+  const [filters,setFilters]=useState(()=>{
+    const latest=data.points.reduce<ProgressData['points'][number] | undefined>(
+      (recent,point)=>!recent || Date.parse(point.createdAt)>Date.parse(recent.createdAt) ? point : recent, undefined);
+    return {task:latest?.task ?? 'Task 2',mode:latest?.mode ?? 'test',source:latest?.source ?? 'AI'};
+  });
+  const {task,mode,source}=filters;
   const submissions=data.submissions.filter(submission=>submission.task===task&&submission.mode===mode);
-  const points=new Map(data.points.filter(point=>point.source===source).map(point=>[point.id,point]));
+  const filteredPoints=data.points.filter(point=>point.task===task && point.mode===mode && point.source===source);
+  const points=new Map(filteredPoints.map(point=>[point.id,point]));
   const scoreLabel=source==='AI'?'Điểm AI':'Điểm giảng viên';
   const bands=new Map(data.examBands.map(band=>[band.sessionId,band.estimatedBand]));
   async function save(){
     setBusy(true);setStatus('');
-    try{await api('/me/preferences',{method:'PATCH',body:{targetBand:target,feedbackLanguage:language}});setStatus('Đã lưu mục tiêu và ngôn ngữ.');}
+    try{await api('/me/preferences',{method:'PATCH',body:{targetBand:target,feedbackLanguage:language}});setSavedTarget(target);setStatus('Đã lưu mục tiêu và ngôn ngữ.');}
     catch(e){setStatus(errorMessage(e));}finally{setBusy(false);}
   }
-  return <><Heading eyebrow="TIẾN ĐỘ CÁ NHÂN" title="Tiến độ luyện viết" description="Theo dõi từng Task, tách bài kiểm tra độc lập khỏi bài tự luyện."/>
-    <div className="two-columns"><div className="card target-card"><Target size={26}/><h2>Đích đến của bạn</h2>
+  return <div className="progress-page">
+    <header className="progress-intro">
+      <h1>Tiến độ luyện viết IELTS</h1>
+      <p>Theo dõi điểm từng tiêu chí và số bài tuần đã nộp.</p>
+    </header>
+    <div className="progress-overview progress-grid">
+      <ResultsCard points={filteredPoints} task={task} goal={savedTarget}>
+        <label>Task<select aria-label="Task" value={task} onChange={e=>setFilters({...filters,task:e.target.value})}><option>Task 1</option><option>Task 2</option></select></label>
+        <label>Chế độ<select aria-label="Chế độ" value={mode} onChange={e=>setFilters({...filters,mode:e.target.value})}><option value="test">Kiểm tra độc lập</option><option value="practice">Tự luyện</option><option value="weekly">Kiểm tra tuần</option></select></label>
+        <label>Nguồn điểm<select aria-label="Nguồn điểm" value={source} onChange={e=>setFilters({...filters,source:e.target.value})}><option>AI</option><option>Giảng viên</option></select></label>
+      </ResultsCard>
+      <WeeklyProgressCard/>
+    </div>
+    <div className="progress-grid">
+      <section className="card">
+      <h2 className="progress-heading"><Target size={20} aria-hidden="true"/>Mục tiêu luyện viết</h2>
       <label className="field">Band mục tiêu<select value={target} onChange={e=>setTarget(Number(e.target.value))}>
       {Array.from({length:19},(_,n)=>n/2).map(n=><option key={n} value={n}>{n.toFixed(1)}</option>)}</select></label>
       <label className="field">Ngôn ngữ phản hồi<select value={language} onChange={e=>setLanguage(e.target.value)}><option value="vi">Tiếng Việt</option><option value="en">English</option></select></label>
-      <button className="button" disabled={busy} onClick={save}>Lưu mục tiêu</button><p role="status">{status}</p></div>
-      <div className="card"><SectionTitle title="Dữ liệu luyện tập"/>{[['Đề đã làm',data.questionCount],['Lần tự luyện đã nộp',data.practiceCount],['Phiên kiểm tra đã có bài nộp',data.assessmentCount],['Bài giảng viên đã trả',data.returned]].map(([label,n])=><div className="metric-row" key={label}><span>{label}</span><strong>{n}</strong></div>)}</div></div>
-    <SectionTitle title="Tiến bộ theo từng tiêu chí"/><div className="card"><div className="inline">
-      <select aria-label="Task" value={task} onChange={e=>setTask(e.target.value)}><option>Task 1</option><option>Task 2</option></select>
-      <select aria-label="Chế độ" value={mode} onChange={e=>setMode(e.target.value)}><option value="test">Kiểm tra độc lập</option><option value="practice">Tự luyện</option><option value="weekly">Kiểm tra tuần</option></select>
-      <select aria-label="Nguồn điểm" value={source} onChange={e=>setSource(e.target.value)}><option>AI</option><option>Giảng viên</option></select></div>
-      {!submissions.length?<p>Chưa có bản nộp phù hợp.</p>:
-        <div className="table-scroll"><table>
+      <button className="button" disabled={busy} onClick={save}>Lưu mục tiêu</button>
+      <p className="progress-save-status" role="status">{status}</p>
+      </section>
+      <section className="card">
+        <h2 className="progress-heading">Thống kê bài luyện viết</h2>
+        <dl className="progress-metrics">
+          {[
+            ['Đề đã làm',data.questionCount],
+            ['Lần tự luyện đã nộp',data.practiceCount],
+            ['Phiên kiểm tra đã có bài nộp',data.assessmentCount],
+            ['Bài giảng viên đã trả',data.returned],
+          ].map(([label,n])=><div key={label}><dt>{label}</dt><dd>{n}</dd></div>)}
+        </dl>
+      </section>
+    </div>
+    <section className="card">
+      <h2 className="progress-heading" id="criterion-results">Tiến bộ theo từng tiêu chí</h2>
+      {!submissions.length?<p className="progress-message">Chưa có bản nộp phù hợp.</p>:
+        <div className="table-scroll" role="region" aria-labelledby="criterion-results" tabIndex={0}><table>
           <thead><tr><th scope="col">Bài</th>{[task==='Task 1'?'TA':'TR','CC','LR','GRA'].map(criterion=><th scope="col" key={criterion}>{criterion}</th>)}</tr></thead>
           <tbody>{submissions.map(submission=>{
             const point=points.get(submission.essayId);
@@ -178,13 +211,18 @@ function ProgressBody({data,refresh,refreshing,refreshError}:{data:ProgressData;
             </tr>;
           })}</tbody>
         </table></div>}
-      <small>{source==='AI'?'Band AI ước lượng':'Điểm giảng viên đã công bố'}</small></div>
-    <SectionTitle title="Kết quả phiên kiểm tra hai Task" action={data.assessmentEvaluations.length>0 &&
-      <button className="text-link" onClick={refresh} disabled={refreshing}>Cập nhật kết quả</button>}/>
-    {refreshError && <p role="alert">{refreshError}</p>}
-    <div className="exam-results">{data.assessmentEvaluations.length ? data.assessmentEvaluations.map(exam=>{
+      <small className="progress-table-note">{source==='AI'?'Band AI ước lượng':'Điểm giảng viên đã công bố'}</small>
+    </section>
+    <section className="card">
+      <div className="progress-section-header">
+        <h2 className="progress-heading">Kết quả phiên kiểm tra hai Task</h2>
+        {data.assessmentEvaluations.length>0 &&
+          <button className="text-link" onClick={refresh} disabled={refreshing}>Cập nhật kết quả</button>}
+      </div>
+      {refreshError && <p role="alert">{refreshError}</p>}
+      <div className="exam-results">{data.assessmentEvaluations.length ? data.assessmentEvaluations.map(exam=>{
       const band=bands.get(exam.sessionId);
-      return <article className="card exam-result" key={exam.sessionId}>
+      return <article className="exam-result" key={exam.sessionId}>
         <div>
           <h3>{exam.purpose === 'entry' ? 'Kiểm tra đầu vào' : 'Kiểm tra định kỳ'} · <DateLabel date={exam.startedAt}/></h3>
           {exam.tasks.map(task=><div key={task.essayId}>
@@ -196,7 +234,16 @@ function ProgressBody({data,refresh,refreshing,refreshError}:{data:ProgressData;
         </div>
         {band!==undefined && <div className="exam-band">Band Writing ước lượng (AI)<strong>{band.toFixed(1)}</strong></div>}
       </article>;
-    }) : <p className="card">Chưa có phiên kiểm tra hai Task đã nộp.</p>}</div>
-    <SectionTitle title="Lỗi lặp trên các đề khác nhau"/>{!data.repeatedIssues.length?<p>Chưa đủ dẫn chứng trên ít nhất hai đề khác nhau.</p>:data.repeatedIssues.map(issue=><div className="card" key={issue.code}><h3>{issue.code}</h3>{issue.examples.map(e=><p key={e.title}>{e.title} · “{e.evidence}”</p>)}</div>)}
-  </>;
+      }) : <p className="progress-message">Chưa có phiên kiểm tra hai Task đã nộp.</p>}</div>
+    </section>
+    <section className="card">
+      <h2 className="progress-heading">Lỗi lặp trên các đề khác nhau</h2>
+      {!data.repeatedIssues.length
+        ? <p className="progress-message">Chưa đủ dẫn chứng trên ít nhất hai đề khác nhau.</p>
+        : data.repeatedIssues.map(issue=><article className="progress-issue" key={issue.code}>
+          <h3>{issue.code}</h3>
+          {issue.examples.map(e=><p key={e.title}>{e.title} · “{e.evidence}”</p>)}
+        </article>)}
+    </section>
+  </div>;
 }

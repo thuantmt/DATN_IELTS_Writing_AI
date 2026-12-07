@@ -11,3 +11,21 @@
 .account-filters .field {flex:1 1 170px;margin:0}
 .account-pagination {justify-content:flex-end}
 .header-right .avatar.account-link {display:flex;align-items:center;justify-content:center;text-decoration:none;flex-shrink:0}
+.account-security { margin-top: 16px; }
+.account-security h2 { margin: 0 0 8px; font-size: 1.15rem; }
+.account-security > p { margin: 0; color: var(--muted); }
+.account-security form { max-width: 32rem; }
+.account-password-field > label { font-weight: 600; }
+.account-password-input { position: relative; }
+.account-password-input > input { padding-inline-end: 52px; min-height: 46px; }
+.account-password-input > button {
+  position: absolute;
+  inset-block: 1px;
+  inset-inline-end: 1px;
+  width: 44px;
+  color: var(--muted);
+}
+.account-password-input > button:focus-visible { outline-offset: -3px; }
+.account-password-input > input[aria-invalid="true"] { border-color: #ad352e; }
+.account-password-error { color: #9a2d28; }
+.account-security button[type="submit"] { min-height: 44px; }
